@@ -200,7 +200,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var scrcpyPath = ScrcpyLocator.Locate();
+        var scrcpyPath = ScrcpyLocator.Locate(baseDirectory: AppContext.BaseDirectory);
         if (scrcpyPath is null)
         {
             _mirrorError = "未找到 scrcpy.exe。请使用 scrcpy 官方发行包，将 scrcpy.exe 放到本程序目录或设置环境变量 DROIDBRIDGE_SCRCPY。";
