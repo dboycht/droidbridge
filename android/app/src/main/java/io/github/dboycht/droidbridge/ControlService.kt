@@ -22,17 +22,6 @@ class ControlService : Service() {
     private var state = ControlServer.State.WAITING
     private var generation = 0
     private var observer: ((ControlServer.State) -> Unit)? = null
-    private var cameraOwner: Runnable? = null
-
-    internal fun acquireCamera(owner: Runnable): Boolean {
-        if (state != ControlServer.State.CONNECTED || cameraOwner != null) return false
-        cameraOwner = owner
-        return true
-    }
-
-    internal fun releaseCamera(owner: Runnable) {
-        if (cameraOwner === owner) cameraOwner = null
-    }
 
     override fun onBind(intent: Intent): Binder = LocalBinder()
 
@@ -69,6 +58,7 @@ class ControlService : Service() {
                 // The activity is visible when the handshake completes.
                 startService(Intent(this, ControlService::class.java))
                 startForeground(1, notification())
+                CameraRequest.session.connect()
             } catch (_: RuntimeException) {
                 closeServer()
                 state = ControlServer.State.FAILED
@@ -115,8 +105,7 @@ class ControlService : Service() {
     }
 
     private fun stopSession() {
-        cameraOwner?.run()
-        cameraOwner = null
+        CameraRequest.session.disconnect()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -129,6 +118,7 @@ class ControlService : Service() {
 
     override fun onDestroy() {
         closeServer()
+        CameraRequest.session.disconnect()
         super.onDestroy()
     }
 

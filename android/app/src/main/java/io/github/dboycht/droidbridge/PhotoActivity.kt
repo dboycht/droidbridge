@@ -1,14 +1,10 @@
 package io.github.dboycht.droidbridge
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
@@ -34,33 +30,11 @@ class PhotoActivity : ComponentActivity() {
     private lateinit var hint: TextView
     private lateinit var shutter: Button
     private var channel: PhotoChannel? = null
-    private var service: ControlService? = null
-    private var bound = false
     private var ending = false
     private var sending = false
+    private var unbindCamera: (() -> Unit)? = null
     private val lost = Runnable { finishRequest("控制连接已断开") }
     private val deadline = Runnable { finishRequest("拍照请求超时") }
-
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            if (ending) return
-            val control = (binder as ControlService.LocalBinder).service
-            if (!control.acquireCamera(lost)) {
-                finishRequest("请先连接 Windows，并确保没有其他拍照请求")
-                return
-            }
-            service = control
-            try {
-                channel = PhotoChannel(intent.getStringExtra("request")!!) { message ->
-                    main.post { if (!ending) finishRequest(message) }
-                }.also { it.start { main.post { requestCamera() } } }
-            } catch (_: IOException) {
-                finishRequest("无法建立照片通道")
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) = lost.run()
-    }
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (!ending) {
@@ -70,7 +44,7 @@ class PhotoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.getStringExtra("request")?.matches(Regex("[a-f0-9]{32}")) != true) {
+        if (!CameraRequest.reserve("photo", intent.getStringExtra("request"), lost)) {
             finish()
             return
         }
@@ -109,8 +83,13 @@ class PhotoActivity : ComponentActivity() {
         })
         onBackPressedDispatcher.addCallback(this) { cancel() }
         timeout(8000)
-        bound = bindService(Intent(this, ControlService::class.java), connection, BIND_AUTO_CREATE)
-        if (!bound) lost.run()
+        try {
+            channel = PhotoChannel(intent.getStringExtra("request")!!) { message ->
+                main.post { if (!ending) finishRequest(message) }
+            }.also { it.start { main.post { requestCamera() } } }
+        } catch (_: IOException) {
+            finishRequest("无法建立照片通道")
+        }
     }
 
     private fun timeout(ms: Long) {
@@ -141,6 +120,7 @@ class PhotoActivity : ComponentActivity() {
                 val lens = if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
                     CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
                 provider.bindToLifecycle(this, lens, finder, capture)
+                unbindCamera = { provider.unbind(finder, capture) }
                 hint.text = "仅发送本次拍摄的照片，不保存到相册"
                 shutter.isEnabled = true
                 shutter.setOnClickListener { takePhoto(capture) }
@@ -200,17 +180,22 @@ class PhotoActivity : ComponentActivity() {
         if (isFinishing || isDestroyed) return
         ending = true
         main.removeCallbacks(deadline)
-        channel?.close()
+        releaseRequest()
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    private fun releaseRequest() {
+        channel?.close()
+        unbindCamera?.invoke()
+        unbindCamera = null
+        CameraRequest.session.release(lost)
     }
 
     override fun onDestroy() {
         ending = true
         main.removeCallbacksAndMessages(null)
-        channel?.close()
-        service?.releaseCamera(lost)
-        if (bound) unbindService(connection)
+        releaseRequest()
         super.onDestroy()
     }
 }

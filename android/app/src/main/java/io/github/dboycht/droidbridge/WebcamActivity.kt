@@ -1,14 +1,10 @@
 package io.github.dboycht.droidbridge
 
 import android.Manifest
-import android.content.ComponentName
-import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.util.Size
 import android.util.Range
@@ -32,11 +28,9 @@ import java.io.IOException
 class WebcamActivity : ComponentActivity() {
     private lateinit var hint: TextView
     private lateinit var start: Button
-    private var control: ControlService? = null
     private var stream: WebcamStream? = null
     private var provider: ProcessCameraProvider? = null
     private var preview: Preview? = null
-    private var bound = false
     private var front = false
     private lateinit var profile: WebcamProfile
     private var stopped = false
@@ -52,37 +46,11 @@ class WebcamActivity : ComponentActivity() {
         }
     }
 
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            if (stopped) return
-            val service = (binder as ControlService.LocalBinder).service
-            if (!service.acquireCamera(lost)) {
-                end("请先连接电脑并结束其他拍摄任务")
-                return
-            }
-            control = service
-            try {
-                stream = WebcamStream(intent.getStringExtra("request")!!, mainExecutor) { end(it) }
-                stream?.accept {
-                    if (!stopped) {
-                        deadline(120000)
-                        hint.text = "${profile.label} · 目标 ${profile.width}×${profile.height} · ${profile.fps} fps\n开启后通过 USB 发送画面，不传输声音。"
-                        start.isEnabled = true
-                    }
-                }
-            } catch (_: IOException) {
-                end("无法建立摄像头通道")
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) = lost.run()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val lens = intent.getStringExtra("lens") ?: "back"
         if (lens !in setOf("front", "back") ||
-            intent.getStringExtra("request")?.matches(Regex("[a-f0-9]{32}")) != true) {
+            !CameraRequest.reserve("webcam", intent.getStringExtra("request"), lost)) {
             stopped = true
             finish()
             return
@@ -120,8 +88,18 @@ class WebcamActivity : ComponentActivity() {
         })
         onBackPressedDispatcher.addCallback(this) { end("摄像头已关闭") }
         deadline(8000)
-        bound = bindService(Intent(this, ControlService::class.java), connection, BIND_AUTO_CREATE)
-        if (!bound) lost.run()
+        try {
+            stream = WebcamStream(intent.getStringExtra("request")!!, mainExecutor) { end(it) }
+            stream?.accept {
+                if (!stopped) {
+                    deadline(120000)
+                    hint.text = "${profile.label} · 目标 ${profile.width}×${profile.height} · ${profile.fps} fps\n开启后通过 USB 发送画面，不传输声音。"
+                    start.isEnabled = true
+                }
+            }
+        } catch (_: IOException) {
+            end("无法建立摄像头通道")
+        }
     }
 
     private fun deadline(ms: Long) {
@@ -193,10 +171,14 @@ class WebcamActivity : ComponentActivity() {
         if (error != null) stream?.reject(error)
         stream?.close()
         preview?.let { provider?.unbind(it) }
-        control?.releaseCamera(lost)
-        if (bound) unbindService(connection)
+        CameraRequest.session.release(lost)
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    override fun onDestroy() {
+        if (!stopped) end("摄像头已关闭")
+        super.onDestroy()
     }
 
     override fun onStop() {
