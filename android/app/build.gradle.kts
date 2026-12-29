@@ -28,6 +28,7 @@ kotlin { jvmToolchain(21) }
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.activity:activity-ktx:1.10.1")
     val camera = "1.4.2"
     implementation("androidx.camera:camera-camera2:$camera")

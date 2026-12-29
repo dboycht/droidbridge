@@ -10,7 +10,7 @@ import android.system.OsConstants
 import android.view.Surface
 import androidx.camera.core.SurfaceRequest
 import java.io.Closeable
-import java.io.DataOutputStream
+import java.io.OutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.Executor
@@ -87,10 +87,9 @@ internal class WebcamStream(
                     if (!closed) ended("相机已停止")
                 }
                 supplied = true
-                val out = DataOutputStream(socket.outputStream.buffered(65536))
+                val out = socket.outputStream
                 streaming = true
-                out.writeBytes("H264 ${size.width} ${size.height} 30\n")
-                out.flush()
+                out.write("H264 ${size.width} ${size.height} 30\n".toByteArray())
                 drain(encoder, out, rotation, onFirstFrame)
             } catch (_: Exception) {
                 if (!closed) main.execute { ended("摄像头编码或传输失败") }
@@ -104,53 +103,45 @@ internal class WebcamStream(
         }
     }
 
-    private fun drain(codec: MediaCodec, out: DataOutputStream, rotation: () -> Int,
+    private fun drain(codec: MediaCodec, out: OutputStream, rotation: () -> Int,
                       onFirstFrame: () -> Unit) {
         val info = MediaCodec.BufferInfo()
         var base: Long? = null
         var configured = false
-        var buffer = ByteArray(65536)
+        val packet = WebcamPacket()
         while (!closed) {
             val index = codec.dequeueOutputBuffer(info, 100000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val format = codec.outputFormat
                 val sps = format.getByteBuffer("csd-0")!!.bytes()
                 val pps = format.getByteBuffer("csd-1")?.bytes() ?: byteArrayOf()
-                val config = sps + pps
-                packet(out, config, config.size, 2, 0)
+                packet.prepare(ByteBuffer.wrap(sps + pps), 2, 0)
+                packet.writeTo(out)
                 configured = true
             }
             if (index < 0) continue
+            val first = base == null
             try {
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) throw IOException()
                 if (info.size == 0 || info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) continue
                 val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
                 if (!configured || (base == null && !key)) continue
-                require(info.size in 1..8388608)
-                if (buffer.size < info.size) buffer = ByteArray(info.size)
-                codec.getOutputBuffer(index)!!.get(buffer, 0, info.size)
-                val first = base == null
                 val start = base ?: info.presentationTimeUs.also { base = it }
                 val flags = ((rotation() / 90) shl 8) or (if (key) 1 else 0)
-                packet(out, buffer, info.size, flags, info.presentationTimeUs - start)
-                if (first) main.execute(onFirstFrame)
+                val payload = requireNotNull(codec.getOutputBuffer(index))
+                require(payload.remaining() == info.size)
+                packet.prepare(payload, flags, info.presentationTimeUs - start)
             } finally {
                 codec.releaseOutputBuffer(index, false)
             }
+            // A slow USB write must never hold a MediaCodec output slot.
+            if (closed) return
+            packet.writeTo(out)
+            if (first) main.execute(onFirstFrame)
         }
     }
 
     private fun ByteBuffer.bytes() = ByteArray(remaining()).also { get(it) }
-
-    private fun packet(out: DataOutputStream, data: ByteArray, length: Int, flags: Int, time: Long) {
-        require(length in 4..8388608 && data[0] == 0.toByte() && data[1] == 0.toByte() &&
-            (data[2] == 1.toByte() || (data[2] == 0.toByte() && data[3] == 1.toByte())))
-        out.writeInt(length)
-        out.writeInt(flags)
-        out.writeLong(time)
-        out.write(data, 0, length)
-        out.flush()
-    }
 
     override fun close() {
         if (closed) return
