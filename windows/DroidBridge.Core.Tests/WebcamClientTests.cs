@@ -309,6 +309,24 @@ public class WebcamClientTests
     }
 
     [Fact]
+    public async Task Connect_uses_distinct_request_id_and_forward_for_each_request()
+    {
+        await using var server = StreamServer.Start(async (_, stream) =>
+        {
+            await WriteAsciiAsync(stream, "ERROR session\n");
+        });
+        var adb = new FakeAdbClient(server.Port);
+        var client = new WebcamClient(adb, FastTiming);
+
+        await Assert.ThrowsAsync<WebcamException>(() => client.ConnectAsync(Serial, "back"));
+        await Assert.ThrowsAsync<WebcamException>(() => client.ConnectAsync(Serial, "front"));
+
+        Assert.Equal(2, adb.ForwardSpecs.Count);
+        Assert.NotEqual(adb.ForwardSpecs[0], adb.ForwardSpecs[1]);
+        Assert.All(adb.ForwardSpecs, spec => Assert.Matches(@"^localabstract:droidbridge\.webcam\.v1\.[0-9a-f]{32}$", spec));
+    }
+
+    [Fact]
     public async Task Connect_reconnects_same_port_when_first_line_eof()
     {
         await using var server = StreamServer.Start(async (index, stream) =>

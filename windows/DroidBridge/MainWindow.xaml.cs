@@ -41,6 +41,7 @@ public partial class MainWindow : Window
 
     private SessionPhase _phase = SessionPhase.Idle;
     private CancellationTokenSource? _sessionCts;
+    private object? _sessionToken;
     private ControlConnection? _connection;
     private Task? _sessionTask;
     private string? _selectedSerial;
@@ -53,29 +54,26 @@ public partial class MainWindow : Window
     private string? _mirrorError;
     private ScrcpyProcess? _mirror;
     private bool _mirrorStarting;
+    private object? _mirrorSessionToken;
     private string? _mirrorProfileLabel;
     private string? _sessionTitle;
     private string? _sessionWelcomeApp;
     private long _lastHeartbeatId;
     private DateTime _lastHeartbeatAt;
-    private CancellationTokenSource? _photoCts;
-    private Task? _photoTask;
-    private bool _photoActive;
-    private string? _photoAbortReason;
+
+    // 拍照与摄像头共用同一互斥协调器（从启动请求到资源释放完成互斥），投屏独立并行。
+    private readonly CameraCoordinator _cameraCoordinator = new();
+    private int _lensChangeVersion;
 
     private readonly byte[] _canvasBuffer = new byte[Nv12Canvas.FrameBytes];
     private WebcamPreviewSession? _previewSession;
-    private CancellationTokenSource? _webcamCts;
-    private Task? _webcamTask;
-    private bool _webcamActive;
-    private string? _webcamFault;
-    private int _webcamRotationTurns;
     private VirtualCameraFrameWriter? _vcWriter;
     private VirtualCameraHost? _vcHost;
-    private string? _vcError;
 
     private sealed class WebcamPreviewSession
     {
+        public required CameraOperationHandle Operation { get; init; }
+
         public required LatestFramePreview Pipeline { get; init; }
 
         public required WriteableBitmap Bitmap { get; init; }
@@ -85,6 +83,10 @@ public partial class MainWindow : Window
         public required string TargetText { get; init; }
 
         public bool FirstFrameShown { get; set; }
+
+        public int RotationTurns;
+
+        public string? Fault;
     }
 
     private MirrorProfile SelectedMirrorProfile =>
@@ -120,8 +122,7 @@ public partial class MainWindow : Window
         {
             _refreshTimer.Stop();
             _sessionCts?.Cancel();
-            _photoCts?.Cancel();
-            _webcamCts?.Cancel();
+            _cameraCoordinator.RequestCancelActive(CameraCancelReason.SessionEnd);
             _previewSession?.Pipeline.Close();
             _connection?.Dispose();
             _mirror?.Terminate();
@@ -158,7 +159,7 @@ public partial class MainWindow : Window
 
     private void MirrorButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null)
+        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null || _sessionToken is null)
         {
             return;
         }
@@ -182,11 +183,13 @@ public partial class MainWindow : Window
         UpdateMirrorButton();
         UpdateConnectedHint();
         var profile = SelectedMirrorProfile;
+        var sessionToken = _sessionToken;
         try
         {
             var mirror = ScrcpyLauncher.Start(scrcpyPath, _adbClient.AdbPath, _sessionSerial, profile);
             _mirrorStarting = false;
             _mirror = mirror;
+            _mirrorSessionToken = sessionToken;
             _mirrorProfileLabel = profile.Label;
             UpdateMirrorButton();
             UpdateConnectedHint();
@@ -260,7 +263,11 @@ public partial class MainWindow : Window
         }
 
         _sessionCts?.Dispose();
-        _sessionCts = new CancellationTokenSource();
+        var sessionCts = new CancellationTokenSource();
+        var sessionToken = new object();
+        _sessionCts = sessionCts;
+        _sessionToken = sessionToken;
+        _lensChangeVersion++;
         _connection = null;
         _abortReason = null;
         _sessionStatus = null;
@@ -271,8 +278,6 @@ public partial class MainWindow : Window
         _lastHeartbeatId = 0;
         _lastHeartbeatAt = default;
         _mirrorError = null;
-        _photoActive = false;
-        _photoAbortReason = null;
         ShowPhotoMessage(null, PhotoNoticeKind.Info);
         RefreshErrorBanner();
         _phase = SessionPhase.Connecting;
@@ -286,7 +291,7 @@ public partial class MainWindow : Window
         var adb = _adbClient;
         var serial = device.Serial;
         var title = device.Title;
-        _sessionTask = RunSessionAsync(adb, serial, title, _sessionCts.Token);
+        _sessionTask = RunSessionAsync(adb, serial, title, sessionToken, sessionCts.Token);
     }
 
     private void CancelSession()
@@ -296,11 +301,17 @@ public partial class MainWindow : Window
             return;
         }
 
+        _lensChangeVersion++;
         SetButton(_phase == SessionPhase.Connected ? "正在断开…" : "正在取消…", false);
         _sessionCts?.Cancel();
     }
 
-    private async Task RunSessionAsync(AdbClient adb, string serial, string title, CancellationToken cancellationToken)
+    private async Task RunSessionAsync(
+        AdbClient adb,
+        string serial,
+        string title,
+        object sessionToken,
+        CancellationToken cancellationToken)
     {
         var connector = new ControlConnector(adb);
         ControlConnection? connection = null;
@@ -312,11 +323,22 @@ public partial class MainWindow : Window
             connection = await connector.ConnectAsync(
                 serial,
                 AppInfo.Version,
-                progress => Dispatcher.InvokeAsync(() => ShowConnectProgress(title, progress)),
+                progress => Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(_sessionToken, sessionToken))
+                    {
+                        ShowConnectProgress(title, progress);
+                    }
+                }),
                 cancellationToken).ConfigureAwait(false);
 
             await Dispatcher.InvokeAsync(() =>
             {
+                if (!ReferenceEquals(_sessionToken, sessionToken) || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 _connection = connection;
                 _phase = SessionPhase.Connected;
                 _sessionWelcomeApp = connection.Welcome.App;
@@ -329,25 +351,33 @@ public partial class MainWindow : Window
                 UpdateConnectedHint();
             });
 
-            await connection.HeartbeatLoopAsync(
-                id =>
-                {
-                    _ = Dispatcher.InvokeAsync(() =>
+            if (!ReferenceEquals(_sessionToken, sessionToken) || cancellationToken.IsCancellationRequested)
+            {
+                endMessage = "已取消连接";
+                endBrush = HintNormal;
+            }
+            else
+            {
+                await connection.HeartbeatLoopAsync(
+                    id =>
                     {
-                        if (_phase != SessionPhase.Connected)
+                        _ = Dispatcher.InvokeAsync(() =>
                         {
-                            return;
-                        }
+                            if (!ReferenceEquals(_sessionToken, sessionToken) || _phase != SessionPhase.Connected)
+                            {
+                                return;
+                            }
 
-                        _lastHeartbeatId = id;
-                        _lastHeartbeatAt = DateTime.Now;
-                        UpdateConnectedHint();
-                    });
-                },
-                cancellationToken).ConfigureAwait(false);
+                            _lastHeartbeatId = id;
+                            _lastHeartbeatAt = DateTime.Now;
+                            UpdateConnectedHint();
+                        });
+                    },
+                    cancellationToken).ConfigureAwait(false);
 
-            endMessage = "已断开连接";
-            endBrush = HintNormal;
+                endMessage = "已断开连接";
+                endBrush = HintNormal;
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -375,44 +405,57 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _webcamCts?.Cancel();
-            var webcamTask = _webcamTask;
-            if (webcamTask is not null)
+            // 每项清理独立兜底：任一项异常都不能阻止后续收回相机、投屏、映射与控制连接。
+            try
             {
-                try
+                while (true)
                 {
-                    await webcamTask.ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                    // 摄像头任务内部已处理异常，这里等待清理完成。
+                    var handle = _cameraCoordinator.ActiveHandleForSession(sessionToken);
+                    if (handle is null)
+                    {
+                        break;
+                    }
+
+                    handle.RequestCancel(CameraCancelReason.SessionEnd);
+                    await handle.Completion.ConfigureAwait(false);
                 }
             }
-
-            _photoCts?.Cancel();
-            var photoTask = _photoTask;
-            if (photoTask is not null)
+            catch (Exception)
             {
-                try
-                {
-                    await photoTask.ConfigureAwait(false);
-                }
-                catch (Exception)
-                {
-                    // 照片任务内部已处理异常，这里等待清理完成。
-                }
+                // 继续清理其余资源。
             }
 
-            await CloseMirrorAsync().ConfigureAwait(false);
-            if (connection is not null)
+            try
             {
-                await connection.DisconnectAsync().ConfigureAwait(false);
+                await CloseMirrorAsync(sessionToken).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // 继续断开控制与映射。
+            }
+
+            try
+            {
+                if (connection is not null)
+                {
+                    await connection.DisconnectAsync().ConfigureAwait(false);
+                }
+            }
+            catch (Exception)
+            {
+                // 连接释放失败不阻塞 UI 状态复位。
             }
         }
 
         await Dispatcher.InvokeAsync(() =>
         {
+            if (!ReferenceEquals(_sessionToken, sessionToken))
+            {
+                return;
+            }
+
             _connection = null;
+            _sessionToken = null;
             _phase = SessionPhase.Idle;
             _sessionSerial = null;
             _sessionTitle = null;
@@ -420,13 +463,8 @@ public partial class MainWindow : Window
             _lastHeartbeatId = 0;
             _lastHeartbeatAt = default;
             _mirrorStarting = false;
-            _photoActive = false;
-            _photoAbortReason = null;
-            _photoTask = null;
-            _webcamActive = false;
-            _webcamTask = null;
-            _webcamCts = null;
-            _webcamFault = null;
+            _mirrorSessionToken = null;
+            _lensChangeVersion++;
             _abortReason = null;
             _sessionStatus = endMessage;
             _sessionStatusBrush = endBrush;
@@ -490,12 +528,12 @@ public partial class MainWindow : Window
             parts.Add("正在启动投屏");
         }
 
-        if (_photoActive)
+        if (_cameraCoordinator.ActiveKind == CameraOperationKind.Photo)
         {
             parts.Add("拍照中");
         }
 
-        if (_webcamActive)
+        if (_cameraCoordinator.ActiveKind == CameraOperationKind.Webcam)
         {
             parts.Add("摄像头中");
         }
@@ -510,10 +548,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_photoActive)
+        var active = _cameraCoordinator.ActiveHandle;
+        if (active is not null && active.Kind == CameraOperationKind.Photo)
         {
+            _lensChangeVersion++;
+            active.RequestCancel(CameraCancelReason.User);
             ShowPhotoMessage("正在取消拍照…", PhotoNoticeKind.Info);
-            _photoCts?.Cancel();
+            RefreshFeatureButtonsAndHint();
             return;
         }
 
@@ -522,26 +563,38 @@ public partial class MainWindow : Window
 
     private void StartPhoto()
     {
-        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null || _photoActive || _webcamActive || _sessionCts is null)
+        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null ||
+            _sessionCts is null || _sessionToken is null)
         {
             return;
         }
 
-        _photoActive = true;
-        _photoAbortReason = null;
-        _photoCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
+        var handle = _cameraCoordinator.TryBegin(CameraOperationKind.Photo, _sessionToken, _sessionCts.Token);
+        if (handle is null)
+        {
+            // 启动前拦截：相机互斥槽仍被占用（含上一请求取消后尚在释放资源）
+            ShowPhotoMessage("已有拍照/摄像头请求正在进行或正在释放资源，请稍候…", PhotoNoticeKind.Info);
+            RefreshFeatureButtonsAndHint();
+            return;
+        }
+
         ShowPhotoMessage("正在启动手机拍照页面…", PhotoNoticeKind.Info);
-        UpdatePhotoButton();
-        UpdateConnectedHint();
+        RefreshFeatureButtonsAndHint();
 
         var adb = _adbClient;
         var serial = _sessionSerial;
-        _photoTask = RunPhotoAsync(adb, serial, _photoCts.Token);
+        _ = RunPhotoAsync(handle, adb, serial, handle.Token);
     }
 
-    private async Task RunPhotoAsync(AdbClient adb, string serial, CancellationToken cancellationToken)
+    private async Task RunPhotoAsync(
+        CameraOperationHandle handle,
+        AdbClient adb,
+        string serial,
+        CancellationToken cancellationToken)
     {
         var client = new PhotoClient(adb);
+        string? endMessage = null;
+        var endKind = PhotoNoticeKind.Info;
         try
         {
             string? dimensions = null;
@@ -552,70 +605,75 @@ public partial class MainWindow : Window
                     var size = await PhotoImageProcessor.CopyJpegToClipboardAsync(jpeg, token).ConfigureAwait(false);
                     dimensions = $"{size.Width}×{size.Height}";
                 },
-                progress => Dispatcher.InvokeAsync(() => ShowPhotoProgress(progress)),
+                progress => _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (IsHandleUiRelevant(handle))
+                    {
+                        ShowPhotoProgress(progress);
+                    }
+                }),
                 cancellationToken).ConfigureAwait(false);
 
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (_phase != SessionPhase.Connected)
-                {
-                    return;
-                }
-
-                ShowPhotoMessage($"已复制到剪贴板（{dimensions}）", PhotoNoticeKind.Success);
-            });
+            endMessage = $"已复制到剪贴板（{dimensions}）";
+            endKind = PhotoNoticeKind.Success;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (_phase == SessionPhase.Connected)
-                {
-                    ShowPhotoMessage(
-                        _photoAbortReason ?? "已取消拍照",
-                        _photoAbortReason is null ? PhotoNoticeKind.Info : PhotoNoticeKind.Error);
-                }
-                else
-                {
-                    ShowPhotoMessage(null, PhotoNoticeKind.Info);
-                }
-            });
+            endMessage = "已取消拍照";
+            endKind = PhotoNoticeKind.Info;
         }
         catch (Exception ex)
         {
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (_phase == SessionPhase.Connected)
-                {
-                    ShowPhotoMessage($"拍照失败：{ex.Message}", PhotoNoticeKind.Error);
-                }
-                else
-                {
-                    ShowPhotoMessage(null, PhotoNoticeKind.Info);
-                }
-            });
+            endMessage = $"拍照失败：{ex.Message}";
+            endKind = PhotoNoticeKind.Error;
         }
         finally
         {
-            await Dispatcher.InvokeAsync(() =>
+            // CaptureAsync 内部 finally 已关闭套接字并移除本次转发；先更新本句柄 UI，再释放互斥槽。
+            await SafeInvokeUiAsync(() =>
             {
-                _photoActive = false;
-                _photoTask = null;
-                _photoCts?.Dispose();
-                _photoCts = null;
-                UpdatePhotoButton();
-                UpdateConnectedHint();
+                if (IsHandleUiRelevant(handle) && endMessage is not null)
+                {
+                    ShowPhotoMessage(endMessage, endKind);
+                }
             });
+            _cameraCoordinator.Complete(handle);
+            await SafeInvokeUiAsync(RefreshFeatureButtonsAndHint);
+        }
+    }
+
+    private bool IsHandleUiRelevant(CameraOperationHandle handle) =>
+        _phase == SessionPhase.Connected &&
+        ReferenceEquals(_sessionToken, handle.SessionToken) &&
+        _cameraCoordinator.IsCurrent(handle);
+
+    private async Task SafeInvokeUiAsync(Action action)
+    {
+        try
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                await Dispatcher.InvokeAsync(action).Task.ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // 窗口关闭或 Dispatcher 关闭阶段不阻塞收尾。
+        }
+    }
+
+    private void RefreshFeatureButtonsAndHint()
+    {
+        UpdatePhotoButton();
+        UpdateCameraButton();
+        if (_phase == SessionPhase.Connected)
+        {
+            UpdateConnectedHint();
         }
     }
 
     private void ShowPhotoProgress(PhotoProgress progress)
     {
-        if (!_photoActive || _phase != SessionPhase.Connected)
-        {
-            return;
-        }
-
         var text = progress switch
         {
             PhotoProgress.Starting => "正在启动手机拍照页面…",
@@ -670,15 +728,17 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_photoActive)
+        var active = _cameraCoordinator.ActiveHandle;
+        if (active is not null && active.Kind == CameraOperationKind.Photo)
         {
-            PhotoButton.Content = "取消拍照";
-            PhotoButton.IsEnabled = true;
+            PhotoButton.Content = active.CancelRequested ? "正在取消…" : "取消拍照";
+            PhotoButton.IsEnabled = !active.CancelRequested;
             return;
         }
 
+        // 摄像头占用或清理期间禁用拍照，直到资源完全释放
         PhotoButton.Content = "拍照";
-        PhotoButton.IsEnabled = !_webcamActive;
+        PhotoButton.IsEnabled = active is null;
     }
 
     private void CameraButton_Click(object sender, RoutedEventArgs e)
@@ -688,10 +748,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_webcamActive)
+        var active = _cameraCoordinator.ActiveHandle;
+        if (active is not null && active.Kind == CameraOperationKind.Webcam)
         {
+            // 用户主动停止使未完成的镜头切换重启失效
+            _lensChangeVersion++;
+            active.RequestCancel(CameraCancelReason.User);
             ShowPhotoMessage("正在停止摄像头…", PhotoNoticeKind.Info);
-            _webcamCts?.Cancel();
+            RefreshFeatureButtonsAndHint();
             return;
         }
 
@@ -700,61 +764,76 @@ public partial class MainWindow : Window
 
     private async void LensCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!IsLoaded)
+        if (!IsLoaded || _phase != SessionPhase.Connected)
         {
             return;
         }
 
-        if (_phase != SessionPhase.Connected || _photoActive || !_webcamActive)
+        var handle = _cameraCoordinator.ActiveHandle;
+        if (handle is null || handle.Kind != CameraOperationKind.Webcam)
         {
             return;
         }
 
-        var task = _webcamTask;
-        _webcamCts?.Cancel();
-        if (task is not null)
+        var sessionToken = handle.SessionToken;
+        var version = ++_lensChangeVersion;
+        handle.RequestCancel(CameraCancelReason.LensSwitch);
+        ShowPhotoMessage("正在切换镜头并等待旧会话释放…", PhotoNoticeKind.Info);
+        RefreshFeatureButtonsAndHint();
+
+        try
         {
-            try
-            {
-                await task;
-            }
-            catch (Exception)
-            {
-                // 旧请求自行清理。
-            }
+            // 等待旧句柄完整释放套接字/转发/解码器/虚拟摄像头（Completion 在槽位释放后触发）
+            await handle.Completion;
+        }
+        catch (Exception)
+        {
+            // 忽略旧任务异常，下面按最新版本决定是否重启。
         }
 
-        if (_phase == SessionPhase.Connected && !_photoActive)
+        // 快速切换合并：已被更新的切换请求取代、会话已变或用户主动停止时不重启
+        if (version != _lensChangeVersion)
         {
-            StartWebcam();
+            return;
         }
+
+        if (_phase != SessionPhase.Connected || !ReferenceEquals(_sessionToken, sessionToken) ||
+            handle.CancelReason == CameraCancelReason.SessionEnd)
+        {
+            return;
+        }
+
+        StartWebcam();
     }
 
     private void StartWebcam()
     {
         if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null ||
-            _webcamActive || _photoActive || _sessionCts is null)
+            _sessionCts is null || _sessionToken is null)
         {
             return;
         }
 
-        _webcamActive = true;
-        _webcamFault = null;
-        _webcamRotationTurns = 0;
-        _webcamCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
+        var handle = _cameraCoordinator.TryBegin(CameraOperationKind.Webcam, _sessionToken, _sessionCts.Token);
+        if (handle is null)
+        {
+            ShowPhotoMessage("已有拍照/摄像头请求正在进行或正在释放资源，请稍候…", PhotoNoticeKind.Info);
+            RefreshFeatureButtonsAndHint();
+            return;
+        }
+
         ShowPhotoMessage("正在启动手机摄像头页面…", PhotoNoticeKind.Info);
-        UpdatePhotoButton();
-        UpdateCameraButton();
-        UpdateConnectedHint();
+        RefreshFeatureButtonsAndHint();
 
         var adb = _adbClient;
         var serial = _sessionSerial;
         var lens = LensCombo.SelectedIndex == 1 ? "front" : "back";
         var profile = SelectedWebcamProfile;
-        _webcamTask = RunWebcamAsync(adb, serial, lens, profile, _webcamCts.Token);
+        _ = RunWebcamAsync(handle, adb, serial, lens, profile, handle.Token);
     }
 
     private async Task RunWebcamAsync(
+        CameraOperationHandle handle,
         AdbClient adb,
         string serial,
         string lens,
@@ -768,31 +847,48 @@ public partial class MainWindow : Window
         Action<byte[], int, int>? onFrame = null;
         var endMessage = "摄像头已停止";
         var endKind = PhotoNoticeKind.Info;
+        string? vcError = null;
         try
         {
             connection = await client.ConnectAsync(
                 serial,
                 lens,
                 profile,
-                progress => Dispatcher.InvokeAsync(() => ShowWebcamProgress(progress)),
+                progress => _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (IsHandleUiRelevant(handle))
+                    {
+                        ShowWebcamProgress(progress);
+                    }
+                }),
                 cancellationToken).ConfigureAwait(false);
+
+            if (!IsHandleUiRelevant(handle))
+            {
+                return;
+            }
+
             var info = connection.Info;
             var targetText = $"{info.Width}×{info.Height}@{info.Fps}";
-            var previewOperation = Dispatcher.InvokeAsync(() => CreateWebcamPreview(info, profile, targetText));
+            var previewOperation = Dispatcher.InvokeAsync(() => CreateWebcamPreview(handle, info, profile, targetText));
             previewSession = await previewOperation.Task.ConfigureAwait(false);
-            var session = previewSession ?? throw new InvalidOperationException("预览会话创建失败。");
+            if (previewSession is null || !IsHandleUiRelevant(handle))
+            {
+                return;
+            }
 
+            var session = previewSession;
             try
             {
                 _vcWriter ??= VirtualCameraFrameWriter.Create();
                 _vcWriter.Clear();
                 _vcHost ??= new VirtualCameraHost();
                 _vcHost.Start();
-                _vcError = null;
+                vcError = null;
             }
             catch (Exception ex)
             {
-                _vcError = ex.Message;
+                vcError = ex.Message;
                 try { _vcHost?.Stop(); } catch (Exception) { }
             }
 
@@ -801,15 +897,8 @@ public partial class MainWindow : Window
             decoder.FrameDecoded += onFrame;
             decoder.Faulted += message =>
             {
-                _webcamFault = message;
-                try
-                {
-                    _webcamCts?.Cancel();
-                }
-                catch (Exception)
-                {
-                    // 已释放。
-                }
+                session.Fault = message;
+                handle.RequestCancel(CameraCancelReason.User);
             };
 
             var rateMeter = new FrameRateMeter();
@@ -830,7 +919,7 @@ public partial class MainWindow : Window
                 receivedBytes += value.Payload.Length;
                 if (!value.IsConfig)
                 {
-                    Volatile.Write(ref _webcamRotationTurns, value.RotationTurns);
+                    Volatile.Write(ref session.RotationTurns, value.RotationTurns);
                     var elapsed = streamWatch.Elapsed.TotalSeconds;
                     var fps = rateMeter.Record(elapsed);
                     if (fps > 0 && elapsed - lastStatsAt >= 1.0)
@@ -840,7 +929,13 @@ public partial class MainWindow : Window
                         lastStatsAt = elapsed;
                         _ = Dispatcher.BeginInvoke(
                             DispatcherPriority.Normal,
-                            () => ShowWebcamRunningBanner(session, profile, targetText, fps, mbps, turns));
+                            () =>
+                            {
+                                if (IsHandleUiRelevant(handle))
+                                {
+                                    ShowWebcamRunningBanner(session, profile, targetText, fps, mbps, turns, vcError);
+                                }
+                            });
                     }
                 }
 
@@ -849,9 +944,10 @@ public partial class MainWindow : Window
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
-            if (_webcamFault is not null)
+            var fault = sessionFault(previewSession);
+            if (fault is not null)
             {
-                endMessage = $"摄像头错误：{_webcamFault}";
+                endMessage = $"摄像头错误：{fault}";
                 endKind = PhotoNoticeKind.Error;
             }
             else
@@ -867,6 +963,8 @@ public partial class MainWindow : Window
         }
         finally
         {
+            // 所有资源先全部释放（含解码器与本次转发），之后才 Complete 释放互斥槽。
+            // 槽位释放前新摄像头无法启动，因此这里停止虚拟摄像头不会误伤新会话。
             if (decoder is not null)
             {
                 if (onFrame is not null)
@@ -892,42 +990,31 @@ public partial class MainWindow : Window
                 // 虚拟摄像头释放失败不阻塞主流程。
             }
 
-            await Dispatcher.InvokeAsync(() =>
+            previewSession?.Pipeline.Close();
+            await SafeInvokeUiAsync(() =>
             {
-                previewSession?.Pipeline.Close();
                 if (ReferenceEquals(_previewSession, previewSession))
                 {
                     _previewSession = null;
+                    WebcamPanel.Visibility = Visibility.Collapsed;
+                    WebcamImage.Source = null;
                 }
 
-                _webcamActive = false;
-                _webcamTask = null;
-                _webcamCts?.Dispose();
-                _webcamCts = null;
-                WebcamPanel.Visibility = Visibility.Collapsed;
-                WebcamImage.Source = null;
-                if (_phase == SessionPhase.Connected)
+                if (IsHandleUiRelevant(handle))
                 {
                     ShowPhotoMessage(endMessage, endKind);
                 }
-
-                UpdatePhotoButton();
-                UpdateCameraButton();
-                if (_phase == SessionPhase.Connected)
-                {
-                    UpdateConnectedHint();
-                }
             });
+
+            _cameraCoordinator.Complete(handle);
+            await SafeInvokeUiAsync(RefreshFeatureButtonsAndHint);
         }
+
+        static string? sessionFault(WebcamPreviewSession? session) => session?.Fault;
     }
 
     private void ShowWebcamProgress(WebcamProgress progress)
     {
-        if (!_webcamActive || _phase != SessionPhase.Connected)
-        {
-            return;
-        }
-
         var text = progress switch
         {
             WebcamProgress.Starting => "正在启动手机摄像头页面…",
@@ -939,8 +1026,17 @@ public partial class MainWindow : Window
         ShowPhotoMessage(text, PhotoNoticeKind.Info);
     }
 
-    private WebcamPreviewSession CreateWebcamPreview(WebcamInfo info, WebcamProfile profile, string targetText)
+    private WebcamPreviewSession? CreateWebcamPreview(
+        CameraOperationHandle handle,
+        WebcamInfo info,
+        WebcamProfile profile,
+        string targetText)
     {
+        if (!IsHandleUiRelevant(handle))
+        {
+            return null;
+        }
+
         _previewSession?.Pipeline.Close();
         var bitmap = new WriteableBitmap(
             Nv12Canvas.Width,
@@ -955,6 +1051,7 @@ public partial class MainWindow : Window
         var pipeline = new LatestFramePreview(_ => SchedulePreviewFrame(session!));
         session = new WebcamPreviewSession
         {
+            Operation = handle,
             Pipeline = pipeline,
             Bitmap = bitmap,
             Profile = profile,
@@ -993,7 +1090,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!ReferenceEquals(_previewSession, session) || !_webcamActive)
+        if (!ReferenceEquals(_previewSession, session) || !IsHandleUiRelevant(session.Operation))
         {
             return;
         }
@@ -1008,23 +1105,15 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _webcamFault = $"预览写入失败：{ex.Message}";
-            try
-            {
-                _webcamCts?.Cancel();
-            }
-            catch (Exception)
-            {
-                // 已释放。
-            }
-
+            session.Fault = $"预览写入失败：{ex.Message}";
+            session.Operation.RequestCancel(CameraCancelReason.User);
             return;
         }
 
         if (!session.FirstFrameShown)
         {
             session.FirstFrameShown = true;
-            ShowWebcamRunningBanner(session, session.Profile, session.TargetText, 0, 0, info.RotationTurns);
+            ShowWebcamRunningBanner(session, session.Profile, session.TargetText, 0, 0, info.RotationTurns, null);
         }
     }
 
@@ -1035,9 +1124,10 @@ public partial class MainWindow : Window
         string targetText,
         double fps,
         double mbps,
-        int rotationTurns)
+        int rotationTurns,
+        string? vcError)
     {
-        if (!ReferenceEquals(_previewSession, session) || !_webcamActive)
+        if (!ReferenceEquals(_previewSession, session) || !IsHandleUiRelevant(session.Operation))
         {
             return;
         }
@@ -1045,7 +1135,7 @@ public partial class MainWindow : Window
         var turns = ((rotationTurns % 4) + 4) % 4;
         var vcNote = _vcHost?.IsRunning == true
             ? " · 虚拟摄像头已开启"
-            : string.IsNullOrEmpty(_vcError) ? string.Empty : $" · 虚拟摄像头不可用（{_vcError}）";
+            : string.IsNullOrEmpty(vcError) ? string.Empty : $" · 虚拟摄像头不可用（{vcError}）";
         var stats = fps > 0 ? $"实测 {fps:F1} fps / {mbps:F1} Mbps" : "实测统计中";
         ShowPhotoMessage(
             $"摄像头运行中 · {profile.Label} · 采集目标 {targetText} · {stats} · 输出 1280×720@30 · 旋转 {turns * 90}°{vcNote}",
@@ -1055,14 +1145,14 @@ public partial class MainWindow : Window
     /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
     private void OnDecodedFrame(WebcamPreviewSession preview, byte[] nv12, int width, int height)
     {
-        if (preview.Pipeline.IsClosed)
+        if (preview.Pipeline.IsClosed || preview.Operation.IsCompleted)
         {
             return;
         }
 
         try
         {
-            var turns = Volatile.Read(ref _webcamRotationTurns);
+            var turns = Volatile.Read(ref preview.RotationTurns);
             Nv12Canvas.Render(nv12, width, height, turns, _canvasBuffer);
             try
             {
@@ -1070,7 +1160,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                _vcError = ex.Message;
+                preview.Fault ??= ex.Message;
             }
 
             Nv12Canvas.ToBgra32(_canvasBuffer, preview.Pipeline.ProducerBuffer);
@@ -1078,17 +1168,10 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (!preview.Pipeline.IsClosed)
+            if (!preview.Pipeline.IsClosed && !preview.Operation.IsCompleted)
             {
-                _webcamFault = $"预览处理失败：{ex.Message}";
-                try
-                {
-                    _webcamCts?.Cancel();
-                }
-                catch (Exception)
-                {
-                    // 已释放。
-                }
+                preview.Fault = $"预览处理失败：{ex.Message}";
+                preview.Operation.RequestCancel(CameraCancelReason.User);
             }
         }
     }
@@ -1103,16 +1186,29 @@ public partial class MainWindow : Window
             return;
         }
 
-        LensCombo.IsEnabled = !_photoActive;
-        if (_webcamActive)
+        var active = _cameraCoordinator.ActiveHandle;
+        if (active is not null && active.Kind == CameraOperationKind.Webcam)
         {
-            CameraButton.Content = "停止摄像头";
-            CameraButton.IsEnabled = true;
+            // 切换等待期间仍允许继续切换镜头，由版本号合并为最后一次选择
+            LensCombo.IsEnabled = true;
+            if (active.CancelRequested)
+            {
+                CameraButton.Content = active.CancelReason == CameraCancelReason.LensSwitch ? "正在切换…" : "正在停止…";
+                CameraButton.IsEnabled = false;
+            }
+            else
+            {
+                CameraButton.Content = "停止摄像头";
+                CameraButton.IsEnabled = true;
+            }
+
             return;
         }
 
+        // 拍照进行中或释放中：摄像头与镜头切换均禁用
+        LensCombo.IsEnabled = active is null;
         CameraButton.Content = "摄像头";
-        CameraButton.IsEnabled = !_photoActive;
+        CameraButton.IsEnabled = active is null;
     }
 
     private void UpdateMirrorButton()
@@ -1147,6 +1243,7 @@ public partial class MainWindow : Window
             }
 
             _mirror = null;
+            _mirrorSessionToken = null;
             _mirrorProfileLabel = null;
             mirror.Dispose();
             if (exitCode != 0)
@@ -1162,13 +1259,20 @@ public partial class MainWindow : Window
         });
     }
 
-    private async Task CloseMirrorAsync()
+    private async Task CloseMirrorAsync(object? sessionToken = null)
     {
         ScrcpyProcess? mirror = null;
         await Dispatcher.InvokeAsync(() =>
         {
+            // 若指定会话，只关闭该会话创建的投屏，不误关新会话投屏
+            if (sessionToken is not null && !ReferenceEquals(_mirrorSessionToken, sessionToken))
+            {
+                return;
+            }
+
             mirror = _mirror;
             _mirror = null;
+            _mirrorSessionToken = null;
             _mirrorStarting = false;
             _mirrorProfileLabel = null;
         });

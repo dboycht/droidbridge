@@ -290,6 +290,24 @@ public class PhotoClientTests
     }
 
     [Fact]
+    public async Task Capture_uses_distinct_request_id_and_forward_for_each_request()
+    {
+        await using var phone = PhotoServer.Start(async (_, stream) =>
+        {
+            await WriteAsync(stream, "ERROR session\n");
+        });
+        var adb = new FakeAdbClient(phone.Port);
+        var client = new PhotoClient(adb);
+
+        await Assert.ThrowsAsync<PhotoException>(() => client.CaptureAsync(Serial, (_, _) => Task.CompletedTask));
+        await Assert.ThrowsAsync<PhotoException>(() => client.CaptureAsync(Serial, (_, _) => Task.CompletedTask));
+
+        Assert.Equal(2, adb.ForwardSpecs.Count);
+        Assert.NotEqual(adb.ForwardSpecs[0], adb.ForwardSpecs[1]);
+        Assert.All(adb.ForwardSpecs, spec => Assert.Matches(@"^localabstract:droidbridge\.photo\.v1\.[0-9a-f]{32}$", spec));
+    }
+
+    [Fact]
     public async Task Capture_reconnects_same_port_when_first_line_eof()
     {
         byte[] jpeg = [9, 8, 7];
