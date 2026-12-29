@@ -59,10 +59,24 @@ public class AdbClient
     }
 
     /// <summary>启动手机端页面（am start -W），失败或返回 Error 时抛 AdbException。</summary>
-    public async Task StartActivityAsync(string serial, string component, CancellationToken cancellationToken = default)
+    public Task StartActivityAsync(string serial, string component, CancellationToken cancellationToken = default) =>
+        StartActivityWithExtrasAsync(serial, component, null, cancellationToken);
+
+    /// <summary>启动手机端页面并追加 am start 参数（如 --es request ID）。</summary>
+    public async Task StartActivityWithExtrasAsync(
+        string serial,
+        string component,
+        IReadOnlyList<string>? extraArguments,
+        CancellationToken cancellationToken = default)
     {
+        List<string> arguments = ["-s", serial, "shell", "am", "start", "-W", "-n", component];
+        if (extraArguments is not null)
+        {
+            arguments.AddRange(extraArguments);
+        }
+
         var result = await ExecuteAsync(
-            ["-s", serial, "shell", "am", "start", "-W", "-n", component],
+            arguments,
             TimeSpan.FromSeconds(30),
             cancellationToken).ConfigureAwait(false);
         if (result.TimedOut)

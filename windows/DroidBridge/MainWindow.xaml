@@ -57,6 +57,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -65,19 +66,25 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="RefreshButton" Grid.Column="0" Content="刷新设备" Style="{StaticResource PrimaryButtonStyle}" Click="RefreshButton_Click" />
                 <Button x:Name="HandshakeButton" Grid.Column="1" Content="发起握手" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" Click="HandshakeButton_Click" />
                 <Button x:Name="MirrorButton" Grid.Column="2" Content="投屏" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在独立窗口投屏并支持鼠标点击拖动" Click="MirrorButton_Click" />
-                <TextBlock x:Name="HandshakeHint" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                <Button x:Name="PhotoButton" Grid.Column="3" Content="拍照" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在手机上拍照并复制到剪贴板" Click="PhotoButton_Click" />
+                <TextBlock x:Name="HandshakeHint" Grid.Column="4" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
             </Grid>
 
             <Border x:Name="ErrorBanner" Grid.Row="1" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
                 <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Border x:Name="PhotoBanner" Grid.Row="2" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
+                <TextBlock x:Name="PhotoBannerText" Foreground="#1D4ED8" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+
+            <Grid Grid.Row="3" Margin="0,14,0,0">
                 <ListBox x:Name="DeviceList"
                          Background="Transparent"
                          BorderThickness="0"

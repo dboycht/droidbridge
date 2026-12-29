@@ -22,7 +22,7 @@ dotnet test windows\DroidBridge.Core.Tests\DroidBridge.Core.Tests.csproj -c Debu
 windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 ```
 
-桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。选中已授权设备后点击「发起握手」，桌面端按[控制协议 v1](protocol/control-v1.md) 执行 `am start`、`adb forward tcp:0` 并完成 hello/welcome 与 ping/pong；「取消连接」「断开连接」会移除本次创建的转发。握手成功后点「投屏」按[投屏会话约定](protocol/mirror-v1.md) 启动 scrcpy：`scrcpy.exe` 可放在程序目录、加入 PATH，或设置环境变量 `DROIDBRIDGE_SCRCPY` 指向它；桌面端通过 `ADB` 环境变量传入同一 adb，控制会话结束时只关闭本会话启动的投屏进程。
+桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。选中已授权设备后点击「发起握手」，桌面端按[控制协议 v1](protocol/control-v1.md) 执行 `am start`、`adb forward tcp:0` 并完成 hello/welcome 与 ping/pong；「取消连接」「断开连接」会移除本次创建的转发。握手成功后点「投屏」按[投屏会话约定](protocol/mirror-v1.md) 启动 scrcpy：`scrcpy.exe` 可放在程序目录、加入 PATH，或设置环境变量 `DROIDBRIDGE_SCRCPY` 指向它；桌面端通过 `ADB` 环境变量传入同一 adb，控制会话结束时只关闭本会话启动的投屏进程。握手成功后还可点「拍照」按[照片协议 v1](protocol/photo-v1.md) 启动手机拍摄页，原图经 EXIF 方向校正后写入剪贴板并回执 `OK`/`ERROR`；取消、超时或会话断开时清理照片连接与转发。
 
 ## Android 端构建与运行
 

@@ -17,6 +17,13 @@ public partial class MainWindow : Window
         Connected,
     }
 
+    private enum PhotoNoticeKind
+    {
+        Info,
+        Success,
+        Error,
+    }
+
     private static readonly Brush HintNormal = HexBrush("#8A94A6");
     private static readonly Brush HintSuccess = HexBrush("#15803D");
     private static readonly Brush HintError = HexBrush("#B91C1C");
@@ -47,6 +54,10 @@ public partial class MainWindow : Window
     private string? _sessionWelcomeApp;
     private long _lastHeartbeatId;
     private DateTime _lastHeartbeatAt;
+    private CancellationTokenSource? _photoCts;
+    private Task? _photoTask;
+    private bool _photoActive;
+    private string? _photoAbortReason;
 
     public MainWindow()
     {
@@ -69,6 +80,7 @@ public partial class MainWindow : Window
         {
             _refreshTimer.Stop();
             _sessionCts?.Cancel();
+            _photoCts?.Cancel();
             _connection?.Dispose();
             _mirror?.Terminate();
             _mirror?.Dispose();
@@ -213,11 +225,15 @@ public partial class MainWindow : Window
         _lastHeartbeatId = 0;
         _lastHeartbeatAt = default;
         _mirrorError = null;
+        _photoActive = false;
+        _photoAbortReason = null;
+        ShowPhotoMessage(null, PhotoNoticeKind.Info);
         RefreshErrorBanner();
         _phase = SessionPhase.Connecting;
 
         SetButton("取消连接", true);
         UpdateMirrorButton();
+        UpdatePhotoButton();
         SetHint($"正在连接「{device.Title}」…", HintNormal);
 
         var adb = _adbClient;
@@ -261,6 +277,7 @@ public partial class MainWindow : Window
                 _lastHeartbeatAt = default;
                 SetButton("断开连接", true);
                 UpdateMirrorButton();
+                UpdatePhotoButton();
                 UpdateConnectedHint();
             });
 
@@ -310,6 +327,20 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _photoCts?.Cancel();
+            var photoTask = _photoTask;
+            if (photoTask is not null)
+            {
+                try
+                {
+                    await photoTask.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // 照片任务内部已处理异常，这里等待清理完成。
+                }
+            }
+
             await CloseMirrorAsync().ConfigureAwait(false);
             if (connection is not null)
             {
@@ -327,11 +358,16 @@ public partial class MainWindow : Window
             _lastHeartbeatId = 0;
             _lastHeartbeatAt = default;
             _mirrorStarting = false;
+            _photoActive = false;
+            _photoAbortReason = null;
+            _photoTask = null;
             _abortReason = null;
             _sessionStatus = endMessage;
             _sessionStatusBrush = endBrush;
+            ShowPhotoMessage(null, PhotoNoticeKind.Info);
             RestoreSelection();
             UpdateMirrorButton();
+            UpdatePhotoButton();
             UpdateHandshakeState();
         });
     }
@@ -383,7 +419,190 @@ public partial class MainWindow : Window
             parts.Add("正在启动投屏");
         }
 
+        if (_photoActive)
+        {
+            parts.Add("拍照中");
+        }
+
         SetHint(string.Join(" · ", parts), HintSuccess);
+    }
+
+    private void PhotoButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null)
+        {
+            return;
+        }
+
+        if (_photoActive)
+        {
+            ShowPhotoMessage("正在取消拍照…", PhotoNoticeKind.Info);
+            _photoCts?.Cancel();
+            return;
+        }
+
+        StartPhoto();
+    }
+
+    private void StartPhoto()
+    {
+        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null || _photoActive || _sessionCts is null)
+        {
+            return;
+        }
+
+        _photoActive = true;
+        _photoAbortReason = null;
+        _photoCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
+        ShowPhotoMessage("正在启动手机拍照页面…", PhotoNoticeKind.Info);
+        UpdatePhotoButton();
+        UpdateConnectedHint();
+
+        var adb = _adbClient;
+        var serial = _sessionSerial;
+        _photoTask = RunPhotoAsync(adb, serial, _photoCts.Token);
+    }
+
+    private async Task RunPhotoAsync(AdbClient adb, string serial, CancellationToken cancellationToken)
+    {
+        var client = new PhotoClient(adb);
+        try
+        {
+            string? dimensions = null;
+            await client.CaptureAsync(
+                serial,
+                async (jpeg, token) =>
+                {
+                    var size = await PhotoImageProcessor.CopyJpegToClipboardAsync(jpeg, token).ConfigureAwait(false);
+                    dimensions = $"{size.Width}×{size.Height}";
+                },
+                progress => Dispatcher.InvokeAsync(() => ShowPhotoProgress(progress)),
+                cancellationToken).ConfigureAwait(false);
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_phase != SessionPhase.Connected)
+                {
+                    return;
+                }
+
+                ShowPhotoMessage($"已复制到剪贴板（{dimensions}）", PhotoNoticeKind.Success);
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_phase == SessionPhase.Connected)
+                {
+                    ShowPhotoMessage(
+                        _photoAbortReason ?? "已取消拍照",
+                        _photoAbortReason is null ? PhotoNoticeKind.Info : PhotoNoticeKind.Error);
+                }
+                else
+                {
+                    ShowPhotoMessage(null, PhotoNoticeKind.Info);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (_phase == SessionPhase.Connected)
+                {
+                    ShowPhotoMessage($"拍照失败：{ex.Message}", PhotoNoticeKind.Error);
+                }
+                else
+                {
+                    ShowPhotoMessage(null, PhotoNoticeKind.Info);
+                }
+            });
+        }
+        finally
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _photoActive = false;
+                _photoTask = null;
+                _photoCts?.Dispose();
+                _photoCts = null;
+                UpdatePhotoButton();
+                UpdateConnectedHint();
+            });
+        }
+    }
+
+    private void ShowPhotoProgress(PhotoProgress progress)
+    {
+        if (!_photoActive || _phase != SessionPhase.Connected)
+        {
+            return;
+        }
+
+        var text = progress switch
+        {
+            PhotoProgress.Starting => "正在启动手机拍照页面…",
+            PhotoProgress.WaitingForReady => "正在连接照片通道…",
+            PhotoProgress.WaitingForShutter => "请在手机上允许相机权限并按快门拍照…",
+            PhotoProgress.ReceivingJpeg => "正在接收原图…",
+            PhotoProgress.WritingClipboard => "正在写入剪贴板…",
+            PhotoProgress.WritingReceipt => "正在发送回执…",
+            _ => "拍照中…",
+        };
+        ShowPhotoMessage(text, PhotoNoticeKind.Info);
+    }
+
+    private void ShowPhotoMessage(string? message, PhotoNoticeKind kind)
+    {
+        if (string.IsNullOrEmpty(message))
+        {
+            PhotoBanner.Visibility = Visibility.Collapsed;
+            PhotoBannerText.Text = string.Empty;
+            return;
+        }
+
+        PhotoBannerText.Text = message;
+        switch (kind)
+        {
+            case PhotoNoticeKind.Success:
+                PhotoBanner.Background = HexBrush("#ECFDF3");
+                PhotoBanner.BorderBrush = HexBrush("#BBF7D0");
+                PhotoBannerText.Foreground = HexBrush("#166534");
+                break;
+            case PhotoNoticeKind.Error:
+                PhotoBanner.Background = HexBrush("#FEF2F2");
+                PhotoBanner.BorderBrush = HexBrush("#FECACA");
+                PhotoBannerText.Foreground = HexBrush("#B91C1C");
+                break;
+            default:
+                PhotoBanner.Background = HexBrush("#EFF6FF");
+                PhotoBanner.BorderBrush = HexBrush("#BFDBFE");
+                PhotoBannerText.Foreground = HexBrush("#1D4ED8");
+                break;
+        }
+
+        PhotoBanner.Visibility = Visibility.Visible;
+    }
+
+    private void UpdatePhotoButton()
+    {
+        if (_phase != SessionPhase.Connected)
+        {
+            PhotoButton.Content = "拍照";
+            PhotoButton.IsEnabled = false;
+            return;
+        }
+
+        if (_photoActive)
+        {
+            PhotoButton.Content = "取消拍照";
+            PhotoButton.IsEnabled = true;
+            return;
+        }
+
+        PhotoButton.Content = "拍照";
+        PhotoButton.IsEnabled = true;
     }
 
     private void UpdateMirrorButton()
