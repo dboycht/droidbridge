@@ -14,7 +14,7 @@ public partial class AboutWindow : Window
         LicenseText.Text = $"{AppInfo.LicenseName}（署名-非商业性使用 4.0 国际）";
         RepoLink.Inlines.Clear();
         RepoLink.Inlines.Add(new System.Windows.Documents.Run(AppInfo.RepositoryUrl));
-        VersionSourceText.Text = AppInfo.VersionSource;
+        VersionText.ToolTip = AppInfo.VersionSource;
     }
 
     private void RepoLink_Click(object sender, RoutedEventArgs e)

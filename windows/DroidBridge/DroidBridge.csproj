@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>App.ico</ApplicationIcon>
     <LangVersion>latest</LangVersion>
     <AssemblyName>DroidBridge</AssemblyName>
     <RootNamespace>DroidBridge.App</RootNamespace>
@@ -19,6 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="App.ico" />
     <EmbeddedResource Include="..\..\version.txt" LogicalName="DroidBridge.version.txt" />
   </ItemGroup>
 

@@ -1,5 +1,7 @@
 using System.IO;
 using System.Reflection;
+using System.Windows;
+using System.Windows.Media.Imaging;
 
 namespace DroidBridge.App;
 
@@ -13,6 +15,18 @@ public static class AppInfo
     public const string VersionSource = "仓库根目录 version.txt";
 
     public static string Version { get; } = ReadVersion();
+
+    // Image.Source 默认可能使用 ICO 中的首帧（16px），页头和关于窗口共用最大帧。
+    private static readonly Lazy<BitmapSource> Logo = new(() =>
+    {
+        using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/App.ico"))!.Stream;
+        var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames.MaxBy(image => image.PixelWidth)!;
+        frame.Freeze();
+        return frame;
+    });
+
+    public static BitmapSource HeaderLogo => Logo.Value;
 
     private static string ReadVersion()
     {
