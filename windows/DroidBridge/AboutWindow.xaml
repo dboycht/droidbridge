@@ -29,7 +29,7 @@
             </StackPanel>
         </StackPanel>
 
-        <TextBlock Text="通过 USB 调试连接 Android 手机与 Windows 11 电脑。当前阶段：ADB 设备发现、授权状态与控制通道握手心跳。" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20" Margin="0,16,0,0" />
+        <TextBlock Text="通过 USB 调试连接 Android 手机与 Windows 11 电脑。当前阶段：ADB 设备发现、控制通道握手心跳与 scrcpy 投屏。" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20" Margin="0,16,0,0" />
 
         <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,18,0,14" />
 

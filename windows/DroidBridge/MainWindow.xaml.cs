@@ -39,6 +39,15 @@ public partial class MainWindow : Window
     private string? _sessionStatus;
     private Brush _sessionStatusBrush = HintNormal;
 
+    private string? _adbError;
+    private string? _mirrorError;
+    private ScrcpyProcess? _mirror;
+    private bool _mirrorStarting;
+    private string? _sessionTitle;
+    private string? _sessionWelcomeApp;
+    private long _lastHeartbeatId;
+    private DateTime _lastHeartbeatAt;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -61,6 +70,8 @@ public partial class MainWindow : Window
             _refreshTimer.Stop();
             _sessionCts?.Cancel();
             _connection?.Dispose();
+            _mirror?.Terminate();
+            _mirror?.Dispose();
             _sessionCts?.Dispose();
         };
     }
@@ -86,6 +97,50 @@ public partial class MainWindow : Window
             case SessionPhase.Connected:
                 CancelSession();
                 break;
+        }
+    }
+
+    private void MirrorButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null)
+        {
+            return;
+        }
+
+        if (_mirror is not null || _mirrorStarting)
+        {
+            return;
+        }
+
+        var scrcpyPath = ScrcpyLocator.Locate();
+        if (scrcpyPath is null)
+        {
+            _mirrorError = "未找到 scrcpy.exe。请使用 scrcpy 官方发行包，将 scrcpy.exe 放到本程序目录或设置环境变量 DROIDBRIDGE_SCRCPY。";
+            RefreshErrorBanner();
+            return;
+        }
+
+        _mirrorError = null;
+        RefreshErrorBanner();
+        _mirrorStarting = true;
+        UpdateMirrorButton();
+        UpdateConnectedHint();
+        try
+        {
+            var mirror = ScrcpyLauncher.Start(scrcpyPath, _adbClient.AdbPath, _sessionSerial);
+            _mirrorStarting = false;
+            _mirror = mirror;
+            UpdateMirrorButton();
+            UpdateConnectedHint();
+            _ = MonitorMirrorAsync(mirror);
+        }
+        catch (Exception ex)
+        {
+            _mirrorStarting = false;
+            _mirrorError = $"投屏启动失败：{ex.Message}";
+            RefreshErrorBanner();
+            UpdateMirrorButton();
+            UpdateConnectedHint();
         }
     }
 
@@ -153,9 +208,16 @@ public partial class MainWindow : Window
         _sessionStatus = null;
         _sessionStatusBrush = HintNormal;
         _sessionSerial = device.Serial;
+        _sessionTitle = device.Title;
+        _sessionWelcomeApp = null;
+        _lastHeartbeatId = 0;
+        _lastHeartbeatAt = default;
+        _mirrorError = null;
+        RefreshErrorBanner();
         _phase = SessionPhase.Connecting;
 
         SetButton("取消连接", true);
+        UpdateMirrorButton();
         SetHint($"正在连接「{device.Title}」…", HintNormal);
 
         var adb = _adbClient;
@@ -194,12 +256,29 @@ public partial class MainWindow : Window
             {
                 _connection = connection;
                 _phase = SessionPhase.Connected;
+                _sessionWelcomeApp = connection.Welcome.App;
+                _lastHeartbeatId = 0;
+                _lastHeartbeatAt = default;
                 SetButton("断开连接", true);
-                SetHint($"已连接「{title}」· 手机应用 v{connection.Welcome.App} · 每 5 秒心跳", HintSuccess);
+                UpdateMirrorButton();
+                UpdateConnectedHint();
             });
 
             await connection.HeartbeatLoopAsync(
-                id => Dispatcher.InvokeAsync(() => ShowHeartbeat(title, connection, id)),
+                id =>
+                {
+                    _ = Dispatcher.InvokeAsync(() =>
+                    {
+                        if (_phase != SessionPhase.Connected)
+                        {
+                            return;
+                        }
+
+                        _lastHeartbeatId = id;
+                        _lastHeartbeatAt = DateTime.Now;
+                        UpdateConnectedHint();
+                    });
+                },
                 cancellationToken).ConfigureAwait(false);
 
             endMessage = "已断开连接";
@@ -231,6 +310,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            await CloseMirrorAsync().ConfigureAwait(false);
             if (connection is not null)
             {
                 await connection.DisconnectAsync().ConfigureAwait(false);
@@ -242,10 +322,16 @@ public partial class MainWindow : Window
             _connection = null;
             _phase = SessionPhase.Idle;
             _sessionSerial = null;
+            _sessionTitle = null;
+            _sessionWelcomeApp = null;
+            _lastHeartbeatId = 0;
+            _lastHeartbeatAt = default;
+            _mirrorStarting = false;
             _abortReason = null;
             _sessionStatus = endMessage;
             _sessionStatusBrush = endBrush;
             RestoreSelection();
+            UpdateMirrorButton();
             UpdateHandshakeState();
         });
     }
@@ -275,14 +361,91 @@ public partial class MainWindow : Window
         SetHint($"正在连接「{title}」· {stage}{counter}", HintNormal);
     }
 
-    private void ShowHeartbeat(string title, ControlConnection connection, long id)
+    private void UpdateConnectedHint()
     {
-        if (_phase != SessionPhase.Connected)
+        if (_phase != SessionPhase.Connected || _sessionTitle is null)
         {
             return;
         }
 
-        SetHint($"已连接「{title}」· 手机应用 v{connection.Welcome.App} · 心跳 #{id} {DateTime.Now:HH:mm:ss}", HintSuccess);
+        var parts = new List<string>
+        {
+            $"已连接「{_sessionTitle}」",
+            $"手机应用 v{_sessionWelcomeApp}",
+            _lastHeartbeatId > 0 ? $"心跳 #{_lastHeartbeatId} {_lastHeartbeatAt:HH:mm:ss}" : "等待首次心跳",
+        };
+        if (_mirror is not null)
+        {
+            parts.Add("投屏中");
+        }
+        else if (_mirrorStarting)
+        {
+            parts.Add("正在启动投屏");
+        }
+
+        SetHint(string.Join(" · ", parts), HintSuccess);
+    }
+
+    private void UpdateMirrorButton()
+    {
+        if (_phase != SessionPhase.Connected)
+        {
+            MirrorButton.Content = "投屏";
+            MirrorButton.IsEnabled = false;
+            return;
+        }
+
+        if (_mirror is not null || _mirrorStarting)
+        {
+            MirrorButton.Content = "投屏中…";
+            MirrorButton.IsEnabled = false;
+            return;
+        }
+
+        MirrorButton.Content = "投屏";
+        MirrorButton.IsEnabled = true;
+    }
+
+    private async Task MonitorMirrorAsync(ScrcpyProcess mirror)
+    {
+        var exitCode = await mirror.ExitTask.ConfigureAwait(false);
+        var detail = exitCode == 0 ? string.Empty : await mirror.ReadErrorSummaryAsync().ConfigureAwait(false);
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(_mirror, mirror))
+            {
+                return;
+            }
+
+            _mirror = null;
+            mirror.Dispose();
+            if (exitCode != 0)
+            {
+                _mirrorError = string.IsNullOrEmpty(detail)
+                    ? $"投屏已异常退出（退出码 {exitCode}）。"
+                    : $"投屏已异常退出（退出码 {exitCode}）：{detail}";
+                RefreshErrorBanner();
+            }
+
+            UpdateMirrorButton();
+            UpdateConnectedHint();
+        });
+    }
+
+    private async Task CloseMirrorAsync()
+    {
+        ScrcpyProcess? mirror = null;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            mirror = _mirror;
+            _mirror = null;
+            _mirrorStarting = false;
+        });
+
+        if (mirror is not null)
+        {
+            await mirror.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task RefreshAsync(bool rediscover, bool showBusy)
@@ -338,7 +501,7 @@ public partial class MainWindow : Window
             catch (AdbException ex)
             {
                 ReplaceDevices([]);
-                ShowError(ex.Message);
+                SetAdbError(ex.Message);
                 UpdateEmptyState(adbMissing: false);
                 UpdateFooter();
                 CheckActiveDevice();
@@ -346,7 +509,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ShowError(null);
+            SetAdbError(null);
             ReplaceDevices(devices);
             UpdateEmptyState(adbMissing: false);
             UpdateFooter();
@@ -427,7 +590,7 @@ public partial class MainWindow : Window
     private void ApplyNoAdb()
     {
         ReplaceDevices([]);
-        ShowError(null);
+        SetAdbError(null);
 
         EmptyTitle.Text = "未找到 ADB 工具";
         EmptyBody.Text =
@@ -515,6 +678,17 @@ public partial class MainWindow : Window
         {
             SetHint($"已就绪，可对「{selected.Title}」发起握手", HintNormal);
         }
+    }
+
+    private void SetAdbError(string? message)
+    {
+        _adbError = message;
+        RefreshErrorBanner();
+    }
+
+    private void RefreshErrorBanner()
+    {
+        ShowError(_adbError ?? _mirrorError);
     }
 
     private void ShowError(string? message)
