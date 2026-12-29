@@ -24,13 +24,18 @@ windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 
 桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。选中已授权设备后点击「连接设备」，桌面端按[控制协议 v1](protocol/control-v1.md) 执行 `am start`、`adb forward tcp:0` 并完成 hello/welcome 与 ping/pong；「取消连接」「断开连接」会移除本次创建的转发。握手成功后点「投屏」按[投屏会话约定](protocol/mirror-v1.md) 启动 scrcpy：`scrcpy.exe` 可放在程序目录、加入 PATH，或设置环境变量 `DROIDBRIDGE_SCRCPY` 指向它；桌面端通过 `ADB` 环境变量传入同一 adb，控制会话结束时只关闭本会话启动的投屏进程。握手成功后还可点「拍照」按[照片协议 v1](protocol/photo-v1.md) 启动手机拍摄页，原图经 EXIF 方向校正后写入剪贴板并回执 `OK`/`ERROR`；取消、超时或会话断开时清理照片连接与转发。点「摄像头」（可选后置/前置，与拍照互斥）按[摄像头协议 v1](protocol/webcam-v1.md) 拉起手机拍摄页，桌面端用 ffmpeg 解码 H.264（默认 PATH 中的 `ffmpeg.exe`，可用 `DROIDBRIDGE_FFMPEG` 指定）并预览，同时经 Media Foundation 虚拟摄像头输出固定 1280×720 NV12 画面。压缩帧按序全部交给解码器；虚拟摄像头在解码线程直接发布，WPF 预览只异步显示最新帧且至多排队一个 UI 回调，不会因界面忙阻塞解码。
 
-虚拟摄像头媒体源位于 `windows/DroidBridge.VcamSource`，需以管理员身份注册一次 COM 组件后才能被系统枚举（需要本机 .NET 9 运行时；输出目录须对本地服务可读）：
+### Windows x64 安装与虚拟摄像头复测
+
+需要 Windows 11 x64 和系统级安装的 .NET 9 Desktop Runtime x64。投屏另需 scrcpy，手机摄像头解码另需 ffmpeg。把 ZIP 完整解压到固定目录，确保 Windows Camera Frame Server 的 Local Service 可读取 `VcamSource`，且该目录仅管理员可写，例如 `$env:ProgramFiles\DroidBridge`。在该目录打开 64 位管理员 PowerShell，注册媒体源一次。升级前先关闭摄像头使用方及 DroidBridge。若旧 DLL 仍被占用，将新包解压到另一个受保护的固定目录，再从新目录注册。
 
 ```powershell
-regsvr32 windows\DroidBridge.VcamSource\bin\Release\net9.0-windows\win-x64\DroidBridge.VcamSource.comhost.dll
+& "$env:SystemRoot\System32\regsvr32.exe" (Resolve-Path '.\VcamSource\DroidBridge.VcamSource.comhost.dll').Path
 ```
 
-重新构建该 DLL 前需先停止虚拟摄像头并重启 `FrameServer` 服务，否则 DLL 被 Windows Camera Frame Server 占用。虚拟摄像头以会话生命周期注册，名称显示为 `DroidBridge (Windows 虚拟摄像头)`，摄像头停止或桌面端退出后自动消失。
+1. 在普通 PowerShell 执行 `(Start-Process .\DroidBridge.exe -ArgumentList '--check-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode`。退出码 0 表示 64 位 COM 注册和媒体源文件检查通过。此检查仅读取注册表及文件。
+2. 双击 `DroidBridge.exe`，连接已授权手机，点「摄像头」，再在手机上确认开启。先确认 DroidBridge 内的预览出画。若显示「仅预览」，记录横幅的具体失败步骤和 HRESULT。
+3. 保持会话开启，在 Windows 摄像头列表中选择 `DroidBridge (Windows 虚拟摄像头)`。分别用 WinRT 采集工具和要使用的应用确认有连续画面。若能枚举但画面全黑，核对 Frame Server 能否读取 `%ProgramData%\DroidBridge\vcam-frame.bin`。
+4. 在 DroidBridge 停止摄像头，再刷新第三方应用的摄像头列表，确认虚拟设备消失。重开并切换前后镜头，确认设备重新可选并恢复画面。
 
 ## Android 端构建与运行
 
@@ -65,6 +70,8 @@ Android 发送端按[摄像头协议 v1](protocol/webcam-v1.md)接收 Windows �
 Windows 应用要在摄像头列表中选择 DroidBridge，还需桌面端完成视频解码和 Media Foundation 虚拟摄像头注册。
 
 ## 发布分工
+
+使用 .NET 9 SDK 从仓库根目录执行 `dotnet msbuild windows/Package.proj`，同时发布 WPF 和 x64 COM 媒体源。输出 `dist/DroidBridge-<版本>-win-x64.zip`。同名 ZIP 已存在时停止。用 `tar -tf <ZIP路径>` 核对包中有 `DroidBridge.exe`、`VcamSource/DroidBridge.VcamSource.comhost.dll`、同目录的托管 DLL、运行配置、依赖清单及 `DirectNCore.dll`。
 
 在 macOS 上使用 JDK 21、Android SDK 36 和 Build Tools 36.0.0。维护者在仓库根目录运行 `bash android/package-apk.sh /绝对路径/签名库.jks 密钥别名`，按提示输入密码。签名库保存在仓库外，升级时沿用原签名，核对输出的证书 SHA-256 指纹。调试版与正式版签名不同时无法直接覆盖，安装前请先备份应用数据。
 

@@ -80,7 +80,13 @@ public partial class MainWindow : Window
 
         public bool FirstFrameShown { get; set; }
 
+        public string? LastShownVirtualOutputError { get; set; }
+
+        public VirtualCameraFrameWriter? VirtualOutput { get; set; }
+
         public int RotationTurns;
+
+        public volatile string? VirtualOutputError;
 
         public string? Fault;
     }
@@ -851,7 +857,6 @@ public partial class MainWindow : Window
         Action<byte[], int, int>? onFrame = null;
         var endMessage = "摄像头已停止";
         var endKind = PhotoNoticeKind.Info;
-        string? vcError = null;
         try
         {
             void onProgress(WebcamProgress progress) => _ = Dispatcher.InvokeAsync(() =>
@@ -897,17 +902,19 @@ public partial class MainWindow : Window
             }
 
             var session = previewSession;
+            var virtualOutputStage = "准备共享帧";
             try
             {
                 _vcWriter ??= VirtualCameraFrameWriter.Create();
                 _vcWriter.Clear();
+                virtualOutputStage = "启动虚拟摄像头";
                 _vcHost ??= new VirtualCameraHost();
                 _vcHost.Start();
-                vcError = null;
+                session.VirtualOutput = _vcWriter;
             }
             catch (Exception ex)
             {
-                vcError = ex.Message;
+                session.VirtualOutputError = $"{virtualOutputStage}失败：{ex.Message}";
                 try { _vcHost?.Stop(); } catch (Exception) { }
             }
 
@@ -952,7 +959,7 @@ public partial class MainWindow : Window
                             {
                                 if (IsHandleUiRelevant(handle))
                                 {
-                                    ShowWebcamRunningBanner(session, profile, targetText, fps, mbps, turns, vcError);
+                                    ShowWebcamRunningBanner(session, fps, mbps, turns);
                                 }
                             });
                     }
@@ -999,15 +1006,8 @@ public partial class MainWindow : Window
                 await connection.StopAsync().ConfigureAwait(false);
             }
 
-            try
-            {
-                _vcWriter?.Clear();
-                _vcHost?.Stop();
-            }
-            catch (Exception)
-            {
-                // 虚拟摄像头释放失败不阻塞主流程。
-            }
+            try { _vcWriter?.Clear(); } catch (Exception) { }
+            _vcHost?.Stop();
 
             previewSession?.Pipeline.Close();
             await SafeInvokeUiAsync(() =>
@@ -1129,37 +1129,36 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (!session.FirstFrameShown)
+        if (!session.FirstFrameShown || session.LastShownVirtualOutputError != session.VirtualOutputError)
         {
             session.FirstFrameShown = true;
-            ShowWebcamRunningBanner(session, session.Profile, session.TargetText, 0, 0, info.RotationTurns, null);
+            ShowWebcamRunningBanner(session, 0, 0, info.RotationTurns);
         }
     }
 
     /// <summary>运行中横幅：区分采集目标、实测到帧与码率、固定虚拟输出规格。</summary>
     private void ShowWebcamRunningBanner(
         WebcamPreviewSession session,
-        WebcamProfile profile,
-        string targetText,
         double fps,
         double mbps,
-        int rotationTurns,
-        string? vcError)
+        int rotationTurns)
     {
-        if (!ReferenceEquals(_previewSession, session) || !IsHandleUiRelevant(session.Operation))
+        if (!session.FirstFrameShown || !ReferenceEquals(_previewSession, session) || !IsHandleUiRelevant(session.Operation))
         {
             return;
         }
 
         var turns = ((rotationTurns % 4) + 4) % 4;
-        var vcNote = _vcHost?.IsRunning == true
-            ? " · 虚拟摄像头已开启"
-            : string.IsNullOrEmpty(vcError) ? string.Empty : $" · 虚拟摄像头不可用（{vcError}）";
+        var error = session.VirtualOutputError;
+        session.LastShownVirtualOutputError = error;
+        var vcNote = error is null
+            ? "虚拟摄像头已启动 · 输出 1280×720@30"
+            : $"虚拟摄像头不可用（{error}）";
         var stats = fps > 0 ? $"实测 {fps:F1} fps / {mbps:F1} Mbps" : "实测统计中";
         ShowPhotoMessage(
-            $"摄像头运行中 · {profile.Label} · 采集目标 {targetText} · {stats} · 输出 1280×720@30 · 旋转 {turns * 90}°{vcNote}",
-            PhotoNoticeKind.Running);
-        SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Running, "运行中");
+            $"本地预览中 · {session.Profile.Label} · 采集目标 {session.TargetText} · {stats} · 旋转 {turns * 90}° · {vcNote}",
+            error is null ? PhotoNoticeKind.Running : PhotoNoticeKind.Error);
+        RefreshFeatureUi();
     }
 
     /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
@@ -1174,13 +1173,17 @@ public partial class MainWindow : Window
         {
             var turns = Volatile.Read(ref preview.RotationTurns);
             Nv12Canvas.Render(nv12, width, height, turns, _canvasBuffer);
-            try
+            if (preview.VirtualOutput is { } output)
             {
-                _vcWriter?.Publish(_canvasBuffer);
-            }
-            catch (Exception ex)
-            {
-                preview.Fault ??= ex.Message;
+                try
+                {
+                    output.Publish(_canvasBuffer);
+                    preview.VirtualOutputError = null;
+                }
+                catch (Exception ex)
+                {
+                    preview.VirtualOutputError ??= $"写入共享帧失败：{ex.Message}";
+                }
             }
 
             Nv12Canvas.ToBgra32(_canvasBuffer, preview.Pipeline.ProducerBuffer);
@@ -1300,9 +1303,13 @@ public partial class MainWindow : Window
                 }
                 else if (_previewSession?.FirstFrameShown == true)
                 {
-                    SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Running, "运行中");
+                    var virtualOutputFailed = _previewSession.VirtualOutputError is not null;
+                    SetCardBadge(CameraPhaseBadge, CameraPhaseText,
+                        virtualOutputFailed ? FeatureNoticePhase.Error : FeatureNoticePhase.Running,
+                        virtualOutputFailed ? "仅预览" : "运行中");
                     var lensLabel = LensCombo.SelectedIndex == 1 ? "前置镜头" : "后置镜头";
-                    CameraCardStatus.Text = $"{lensLabel} · {_previewSession.Profile.Label} 档位 · 虚拟摄像头推流中";
+                    var output = virtualOutputFailed ? "虚拟摄像头不可用" : "虚拟摄像头已启动";
+                    CameraCardStatus.Text = $"{lensLabel} · {_previewSession.Profile.Label} 档位 · {output}";
                 }
                 else
                 {

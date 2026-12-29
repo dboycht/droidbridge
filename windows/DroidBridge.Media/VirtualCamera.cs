@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using DirectN;
+using Microsoft.Win32;
 
 namespace DroidBridge.Media;
 
@@ -130,9 +131,41 @@ public sealed class VirtualCameraFrameWriter : IDisposable
 /// <summary>通过 MFCreateVirtualCamera 注册/启动本会话的 Media Foundation 虚拟摄像头。</summary>
 public sealed class VirtualCameraHost : IDisposable
 {
+    private const string SourceAssembly = "DroidBridge.VcamSource";
     private IMFVirtualCamera? _camera;
 
     public bool IsRunning => _camera is not null;
+
+    public static void CheckSourceRegistration()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            throw new PlatformNotSupportedException("虚拟摄像头需要 Windows 11（内部版本 22000 或更高）。");
+        }
+
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var server = machine.OpenSubKey($@"SOFTWARE\Classes\CLSID\{{{VirtualCameraIds.SourceClsid}}}\InprocServer32");
+        if (server?.GetValue(null) is not string path || string.IsNullOrWhiteSpace(path))
+        {
+            throw new InvalidOperationException("未找到虚拟摄像头的 64 位 COM 注册。请按 README 注册 VcamSource。");
+        }
+
+        path = path.Trim().Trim('"');
+        if (!Path.IsPathFullyQualified(path) || !File.Exists(path))
+        {
+            throw new FileNotFoundException("COM 注册指向的媒体源文件已移动或无法访问。请从固定目录重新注册 VcamSource。");
+        }
+
+        var directory = Path.GetDirectoryName(path)!;
+        foreach (var file in new[] { SourceAssembly + ".dll", SourceAssembly + ".deps.json",
+                     SourceAssembly + ".runtimeconfig.json", "DirectNCore.dll" })
+        {
+            if (!File.Exists(Path.Combine(directory, file)))
+            {
+                throw new FileNotFoundException($"已注册的媒体源目录缺少或无法读取 {file}。请完整解压 VcamSource 后重新注册。");
+            }
+        }
+    }
 
     public void Start()
     {
@@ -141,25 +174,34 @@ public sealed class VirtualCameraHost : IDisposable
             return;
         }
 
-        var sourceId = "{" + VirtualCameraIds.SourceClsid + "}";
-        var hr = Functions.MFCreateVirtualCamera(
-            0,
-            0,
-            0,
-            VirtualCameraIds.FriendlyName,
-            sourceId,
-            null,
-            0,
-            out var camera);
-        hr.ThrowOnError();
+        CheckSourceRegistration();
+        IMFVirtualCamera camera;
+        try
+        {
+            Functions.MFCreateVirtualCamera(
+                0,
+                0,
+                0,
+                VirtualCameraIds.FriendlyName,
+                "{" + VirtualCameraIds.SourceClsid + "}",
+                null,
+                0,
+                out camera).ThrowOnError();
+        }
+        catch (Exception ex)
+        {
+            var hint = ex.HResult == unchecked((int)0x80070005) ? "请检查 Windows 相机隐私设置。" : string.Empty;
+            throw new InvalidOperationException($"MFCreateVirtualCamera 失败（0x{ex.HResult:X8}）。{hint} {ex.Message}", ex);
+        }
+
         try
         {
             camera.Start(null).ThrowOnError();
         }
-        catch
+        catch (Exception ex)
         {
             try { camera.Shutdown(); } catch (Exception) { }
-            throw;
+            throw new InvalidOperationException($"IMFVirtualCamera.Start 失败（0x{ex.HResult:X8}）。{ex.Message}", ex);
         }
 
         _camera = camera;

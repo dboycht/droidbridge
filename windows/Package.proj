@@ -1,0 +1,34 @@
+<Project DefaultTargets="Package">
+  <PropertyGroup>
+    <Root>$(MSBuildThisFileDirectory)../</Root>
+    <Version>$([System.IO.File]::ReadAllText('$(Root)version.txt').Trim())</Version>
+    <Dist>$(Root)dist/</Dist>
+    <Archive>$(Dist)DroidBridge-$(Version)-win-x64.zip</Archive>
+    <Stage>$(Root).tmp/windows-package-$([System.Guid]::NewGuid())/</Stage>
+    <PublishOptions>-c Release -r win-x64 --no-self-contained -p:EnableWindowsTargeting=true -p:DebugType=None -p:DebugSymbols=false</PublishOptions>
+    <DotNet Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</DotNet>
+    <DotNet Condition="'$(DotNet)' == ''">dotnet</DotNet>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageDocs Include="$(Root)README.md;$(Root)LICENSE;$(Root)THIRD-PARTY-NOTICES.md;$(Root)version.txt" />
+    <Required Include="DroidBridge.exe;DroidBridge.dll;DroidBridge.Core.dll;DroidBridge.Media.dll;DroidBridge.deps.json;DroidBridge.runtimeconfig.json;DirectNCore.dll" />
+    <Required Include="VcamSource/DroidBridge.VcamSource.comhost.dll;VcamSource/DroidBridge.VcamSource.dll;VcamSource/DroidBridge.VcamSource.deps.json;VcamSource/DroidBridge.VcamSource.runtimeconfig.json;VcamSource/DirectNCore.dll" />
+  </ItemGroup>
+
+  <Target Name="Package">
+    <Error Condition="Exists('$(Archive)')" Text="Package already exists: $(Archive)" />
+    <MakeDir Directories="$(Stage);$(Dist)" />
+    <Exec Command="&quot;$(DotNet)&quot; publish &quot;$(MSBuildThisFileDirectory)DroidBridge/DroidBridge.csproj&quot; $(PublishOptions) -o &quot;$(Stage).&quot;" />
+    <Exec Command="&quot;$(DotNet)&quot; publish &quot;$(MSBuildThisFileDirectory)DroidBridge.VcamSource/DroidBridge.VcamSource.csproj&quot; $(PublishOptions) -o &quot;$(Stage)VcamSource&quot;" />
+    <Error Condition="!Exists('$(Stage)%(Required.Identity)')" Text="Package is missing %(Required.Identity)." />
+    <Copy SourceFiles="@(PackageDocs)" DestinationFolder="$(Stage)" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(Archive)" Overwrite="false" />
+    <CallTarget Targets="CleanStage" />
+    <OnError ExecuteTargets="CleanStage" />
+  </Target>
+
+  <Target Name="CleanStage">
+    <RemoveDir Directories="$(Stage)" />
+  </Target>
+</Project>
