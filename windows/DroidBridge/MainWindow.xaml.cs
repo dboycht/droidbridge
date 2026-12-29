@@ -789,6 +789,7 @@ public partial class MainWindow : Window
         var handle = _cameraCoordinator.ActiveHandle;
         if (handle is null || handle.Kind != CameraOperationKind.Webcam)
         {
+            RefreshFeatureUi();
             return;
         }
 
