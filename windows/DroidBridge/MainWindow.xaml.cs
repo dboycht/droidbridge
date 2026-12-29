@@ -667,6 +667,11 @@ public partial class MainWindow : Window
             endMessage = "已取消拍照";
             endKind = PhotoNoticeKind.Cancelled;
         }
+        catch (PhotoCanceledException ex)
+        {
+            endMessage = ex.Message;
+            endKind = PhotoNoticeKind.Cancelled;
+        }
         catch (Exception ex)
         {
             endMessage = $"拍照失败：{ex.Message}";
