@@ -8,6 +8,9 @@ public sealed class DeviceItem
 {
     public required string Serial { get; init; }
     public required string Title { get; init; }
+    public string SelectionTitle => Title == Serial || Serial.Length < 4
+        ? Title
+        : $"{Title} · …{Serial[^4..]}";
     public required string DetailLine { get; init; }
     public required string StateText { get; init; }
     public required string Hint { get; init; }

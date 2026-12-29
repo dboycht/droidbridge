@@ -21,7 +21,7 @@ public partial class MainWindow : Window
         Connected,
     }
 
-    private static readonly Brush HintNormal = HexBrush("#8A94A6");
+    private static readonly Brush HintNormal = HexBrush("#44556A");
     private static readonly Brush HintSuccess = HexBrush("#15803D");
     private static readonly Brush HintError = HexBrush("#B91C1C");
 
@@ -96,12 +96,10 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         DeviceList.ItemsSource = _devices;
-        VersionText.Text = $"v{AppInfo.Version}";
+        RefreshFeatureUi();
         MirrorProfileCombo.ItemsSource = MirrorProfile.All;
-        MirrorProfileCombo.DisplayMemberPath = nameof(MirrorProfile.DisplayName);
         MirrorProfileCombo.SelectedItem = MirrorProfile.Default;
         WebcamProfileCombo.ItemsSource = WebcamProfile.All;
-        WebcamProfileCombo.DisplayMemberPath = nameof(WebcamProfile.DisplayName);
         WebcamProfileCombo.SelectedItem = WebcamProfile.Default;
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -264,6 +262,7 @@ public partial class MainWindow : Window
         _sessionStatus = null;
         _sessionStatusBrush = HintNormal;
         UpdateHandshakeState();
+        RefreshFeatureUi();
     }
 
     private async void MainWindow_Closing(object? sender, CancelEventArgs e)
@@ -558,32 +557,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var parts = new List<string>
-        {
-            $"已连接「{_sessionTitle}」",
-            $"手机应用 v{_sessionWelcomeApp}",
-            _lastHeartbeatId > 0 ? $"心跳 #{_lastHeartbeatId} {_lastHeartbeatAt:HH:mm:ss}" : "等待首次心跳",
-        };
-        if (_mirror is not null)
-        {
-            parts.Add(string.IsNullOrEmpty(_mirrorProfileLabel) ? "投屏中" : $"投屏中（{_mirrorProfileLabel}）");
-        }
-        else if (_mirrorStarting)
-        {
-            parts.Add("正在启动投屏");
-        }
-
-        if (_cameraCoordinator.ActiveKind == CameraOperationKind.Photo)
-        {
-            parts.Add("拍照中");
-        }
-
-        if (_cameraCoordinator.ActiveKind == CameraOperationKind.Webcam)
-        {
-            parts.Add("摄像头中");
-        }
-
-        SetHint(string.Join(" · ", parts), HintSuccess);
+        SetHint($"已连接 {_sessionTitle}，可以开始使用。", HintNormal);
     }
 
     private void PhotoButton_Click(object sender, RoutedEventArgs e)
@@ -751,7 +725,19 @@ public partial class MainWindow : Window
         PhotoBanner.BorderBrush = HexBrush(palette.BorderHex);
         PhotoBannerText.Foreground = HexBrush(palette.ForegroundHex);
         ApplyBadgeStyle(NoticePhaseBadge, NoticePhaseText, palette);
-        PhotoBanner.Visibility = Visibility.Visible;
+        RevealNotice(PhotoBanner);
+    }
+
+    private void RevealNotice(Border banner)
+    {
+        if (banner.Visibility == Visibility.Visible) return;
+        banner.Visibility = Visibility.Visible;
+        // 只在首次出现时滚动，避免帧率更新反复抢走预览和用户的滚动位置。
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (banner.IsVisible && WebcamPanel.Visibility != Visibility.Visible)
+                banner.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     private static void ApplyBadgeStyle(Border badge, TextBlock text, NoticePalette palette, string? badgeOverride = null)
@@ -1086,6 +1072,7 @@ public partial class MainWindow : Window
             null);
         WebcamImage.Source = bitmap;
         WebcamPanel.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(() => WebcamPanel.BringIntoView(), DispatcherPriority.Loaded);
         WebcamPreviewSession? session = null;
         var pipeline = new LatestFramePreview(_ => SchedulePreviewFrame(session!));
         session = new WebcamPreviewSession
@@ -1271,14 +1258,16 @@ public partial class MainWindow : Window
                 FeatureReasonText.Text = string.Empty;
             }
 
-            MirrorOptionNote.Text = FeatureGate.MirrorOptionSummary(SelectedMirrorProfile);
-            WebcamOptionNote.Text = FeatureGate.WebcamOptionSummary(SelectedWebcamProfile) + " · 虚拟输出固定 1280×720@30";
+            MirrorProfileCombo.IsEnabled = mirrorState == MirrorRunState.Off;
+            WebcamProfileCombo.IsEnabled = !webcamActive;
+            MirrorProfileCombo.ToolTip = FeatureGate.MirrorOptionSummary(SelectedMirrorProfile);
+            WebcamProfileCombo.ToolTip = FeatureGate.WebcamOptionSummary(SelectedWebcamProfile) + " · 虚拟输出固定 1280×720@30";
 
             // 卡片阶段徽章与状态摘要
             if (mirrorState == MirrorRunState.Running)
             {
                 SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Running, "运行中");
-                MirrorCardStatus.Text = $"投屏运行中 · {_mirrorProfileLabel} 档位 · 可停止或并行使用相机功能";
+                MirrorCardStatus.Text = $"{_mirrorProfileLabel} · 可同时使用相机功能";
             }
             else if (mirrorState is MirrorRunState.Starting or MirrorRunState.Closing)
             {
@@ -1293,19 +1282,19 @@ public partial class MainWindow : Window
             else
             {
                 SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Info, "未开启");
-                MirrorCardStatus.Text = $"未开启 · 档位「{SelectedMirrorProfile.Label}」将在开启时生效";
+                MirrorCardStatus.Text = "在独立窗口中控制手机";
             }
 
             if (photoActive)
             {
                 var cancelling = active!.CancelRequested;
                 SetCardBadge(PhotoPhaseBadge, PhotoPhaseText, cancelling ? FeatureNoticePhase.Cancelled : FeatureNoticePhase.Preparing, cancelling ? "取消中" : "进行中");
-                PhotoCardStatus.Text = cancelling ? "正在取消并释放照片通道…" : "拍照请求进行中（手机操作或点此按钮取消）";
+                PhotoCardStatus.Text = cancelling ? "正在取消并释放照片通道…" : "请在手机上按快门";
             }
             else
             {
                 SetCardBadge(PhotoPhaseBadge, PhotoPhaseText, FeatureNoticePhase.Info, "空闲");
-                PhotoCardStatus.Text = webcamActive ? "被摄像头互斥占用 · 原因见上方提示" : "就绪 · 点击后请在手机上按快门";
+                PhotoCardStatus.Text = webcamActive ? "请先停止摄像头" : "将原图复制到 Windows 剪贴板";
             }
 
             if (webcamActive)
@@ -1331,7 +1320,7 @@ public partial class MainWindow : Window
             else
             {
                 SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Info, "未开启");
-                CameraCardStatus.Text = photoActive ? "被拍照互斥占用 · 原因见上方提示" : $"就绪 · 当前预选：{(LensCombo.SelectedIndex == 1 ? "前置" : "后置")}镜头";
+                CameraCardStatus.Text = photoActive ? "请先完成或取消拍照" : "将手机用作电脑摄像头";
             }
 
             var running = new List<string>();
@@ -1349,8 +1338,8 @@ public partial class MainWindow : Window
             }
 
             ActiveFeaturesText.Text = running.Count > 0
-                ? $"当前活动功能：{string.Join(" + ", running)}（并行项互不中断）"
-                : "当前活动功能：无";
+                ? string.Join(" + ", running)
+                : "待机";
         }
         finally
         {
@@ -1368,6 +1357,7 @@ public partial class MainWindow : Window
 
     private static void SetCardBadge(Border badge, TextBlock text, FeatureNoticePhase phase, string label)
     {
+        badge.Visibility = phase == FeatureNoticePhase.Info ? Visibility.Collapsed : Visibility.Visible;
         ApplyBadgeStyle(badge, text, NoticePalette.For(phase), label);
     }
 
@@ -1486,6 +1476,11 @@ public partial class MainWindow : Window
             }
 
             SetAdbError(null);
+            // 避免自动刷新打断用户在下拉框中选择设备。
+            if (DeviceList.IsDropDownOpen && !showBusy && _phase == SessionPhase.Idle)
+            {
+                return;
+            }
             ReplaceDevices(devices);
             UpdateEmptyState(adbMissing: false);
             UpdateFooter();
@@ -1525,7 +1520,7 @@ public partial class MainWindow : Window
             _updatingDevices = false;
         }
 
-        DeviceCountText.Text = $"（{_devices.Count} 台）";
+        DeviceList.Visibility = _devices.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (_phase == SessionPhase.Idle)
         {
             UpdateSessionStatusCard();
@@ -1581,8 +1576,8 @@ public partial class MainWindow : Window
             "DroidBridge 依赖 Android platform-tools 中的 adb.exe。\n" +
             "• 安装 platform-tools 并把所在目录加入 PATH\n" +
             "• 或设置 ANDROID_HOME 环境变量指向 Android SDK 目录\n" +
-            "完成后点击「刷新设备」。";
-        EmptyPanel.Visibility = Visibility.Visible;
+            "完成后点击「刷新」。";
+        EmptyTitle.Visibility = Visibility.Visible;
 
         FooterAdbText.Text = "未找到 adb.exe（已检查 ANDROID_HOME / ANDROID_SDK_ROOT / PATH / LOCALAPPDATA）";
         FooterAdbText.ToolTip = FooterAdbText.Text;
@@ -1594,8 +1589,7 @@ public partial class MainWindow : Window
     private void UpdateEmptyState(bool adbMissing)
     {
         var isEmpty = _devices.Count == 0;
-        EmptyPanel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
-        DeviceList.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
+        EmptyTitle.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
 
         if (isEmpty && !adbMissing)
         {
@@ -1629,7 +1623,7 @@ public partial class MainWindow : Window
 
         if (_adbClient is null)
         {
-            SetButton("发起握手", false);
+            SetButton("连接设备", false);
             SetHint("未找到 ADB 工具", HintNormal);
             return;
         }
@@ -1637,10 +1631,10 @@ public partial class MainWindow : Window
         var selected = SelectedDevice();
         if (selected is null || !selected.IsAuthorized)
         {
-            SetButton("发起握手", false);
+            SetButton("连接设备", false);
             var baseHint = selected is null && _devices.Count > 0
                 ? "请选择一个已授权设备"
-                : "连接并授权设备后可发起握手";
+                : "请连接手机并允许 USB 调试。";
             if (_sessionStatus is not null)
             {
                 SetHint(_sessionStatus, _sessionStatusBrush);
@@ -1653,14 +1647,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetButton("发起握手", true);
+        SetButton("连接设备", true);
         if (_sessionStatus is not null)
         {
             SetHint(_sessionStatus, _sessionStatusBrush);
         }
         else
         {
-            SetHint($"已就绪，可对「{selected.Title}」发起握手", HintNormal);
+            SetHint($"已选择 {selected.Title}，点击「连接设备」开始使用。", HintNormal);
         }
     }
 
@@ -1685,13 +1679,13 @@ public partial class MainWindow : Window
         }
 
         ErrorText.Text = message;
-        ErrorBanner.Visibility = Visibility.Visible;
+        RevealNotice(ErrorBanner);
     }
 
     private void SetRefreshingUi(bool refreshing)
     {
         RefreshButton.IsEnabled = !refreshing;
-        RefreshButton.Content = refreshing ? "正在刷新…" : "刷新设备";
+        RefreshButton.Content = refreshing ? "刷新中" : "刷新";
     }
 
     private void SetButton(string text, bool enabled)
@@ -1704,7 +1698,7 @@ public partial class MainWindow : Window
     {
         HandshakeHint.Text = text;
         HandshakeHint.Foreground = brush;
-        HandshakeHint.ToolTip = text;
+        HandshakeHint.ToolTip = _phase == SessionPhase.Connected ? null : text;
         UpdateSessionStatusCard(brush);
     }
 
@@ -1715,19 +1709,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        DeviceList.IsEnabled = _phase == SessionPhase.Idle;
         brush ??= ReferenceEquals(_sessionStatusBrush, HintError) ? HintError : HintNormal;
         if (_phase == SessionPhase.Connected)
         {
             SessionStatusDot.Fill = HintSuccess;
-            SessionPhaseTitle.Text = "已连接 · 控制通道在线";
+            SessionPhaseTitle.Text = "已连接";
             SessionDeviceText.Text = $"当前设备：{_sessionTitle} · 手机应用 v{_sessionWelcomeApp}";
             SessionHeartbeatText.Text = _lastHeartbeatId > 0 ? $"心跳 #{_lastHeartbeatId} · {_lastHeartbeatAt:HH:mm:ss}" : "等待首次心跳";
             HandshakeButton.Style = (Style)FindResource("SecondaryButtonStyle");
         }
         else if (_phase == SessionPhase.Connecting)
         {
-            SessionStatusDot.Fill = HexBrush("#2F6FED");
-            SessionPhaseTitle.Text = "正在建立连接…";
+            SessionStatusDot.Fill = HexBrush("#005FB8");
+            SessionPhaseTitle.Text = "连接中";
             SessionDeviceText.Text = $"目标设备：{_sessionTitle}";
             SessionHeartbeatText.Text = "握手中";
             HandshakeButton.Style = (Style)FindResource("PrimaryButtonStyle");
@@ -1736,10 +1731,10 @@ public partial class MainWindow : Window
         {
             var isError = ReferenceEquals(brush, HintError);
             SessionStatusDot.Fill = isError ? HintError : HexBrush("#94A3B8");
-            SessionPhaseTitle.Text = isError ? "连接已结束（异常/失败）" : "未连接设备";
+            SessionPhaseTitle.Text = isError ? "连接失败" : "未连接";
             var selected = SelectedDevice();
             SessionDeviceText.Text = selected is null
-                ? "未选中设备：请用 USB 连接手机并在下方选择已授权设备"
+                ? "请用 USB 连接手机并选择已授权设备。"
                 : $"已选设备：{selected.Title}（{(selected.IsAuthorized ? "已授权" : "未授权")}）";
             SessionHeartbeatText.Text = "心跳：—";
             HandshakeButton.Style = (Style)FindResource("PrimaryButtonStyle");

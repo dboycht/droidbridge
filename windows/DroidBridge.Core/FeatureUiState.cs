@@ -78,7 +78,7 @@ public static class FeatureGate
             _ when !input.HasAuthorizedDevice => input.HasSelectedDevice
                 ? "所选设备尚未授权 USB 调试，请先在手机上允许调试授权并刷新"
                 : "尚未选择已授权设备：请先通过 USB 连接手机、允许 USB 调试并选中设备",
-            _ => "尚未连接设备控制通道：请点击上方「发起握手」，连接成功后即可使用",
+            _ => "请点击上方「连接设备」，连接成功后即可使用",
         };
 
         // 投屏：不受相机互斥影响，只受控制会话与自身启动/关闭状态限制。
