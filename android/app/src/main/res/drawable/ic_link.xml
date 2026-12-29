@@ -1,8 +1,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="80" android:viewportHeight="80">
-    <!-- Same geometry as brand/droidbridge.svg, centered on a square. -->
-    <group android:translateY="8">
-        <path android:fillColor="#211E1B"
-            android:pathData="M0 28 Q0 24 3 22 L32 3 Q40 -2 47 3 L59 12 Q63 15 60 19 L54 26 Q52 29 48 27 L41 22 Q38 20 35 22 L6 47 Q0 52 0 45 Z M80 36 Q80 40 77 42 L48 61 Q40 66 33 61 L21 52 Q17 49 20 45 L26 38 Q28 35 32 37 L39 42 Q42 44 45 42 L74 17 Q80 12 80 19 Z" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="416" android:viewportHeight="416">
+    <!-- brand/droidbridge.svg has a centered viewBox. -->
+    <group android:translateX="208" android:translateY="208">
+        <group android:rotation="-45">
+            <path android:fillColor="#211E1B" android:pathData="M-13.091 84.526 A90 90 0 0 1 -44 90 H-113 A90 90 0 0 1 -113 -90 H-44 A90 90 0 0 1 36.000 41.231 A42 42 0 0 1 6.545 19.004 A54 54 0 0 0 -44 -54 H-113 A54 54 0 0 0 -113 54 H-44 A54 54 0 0 0 -42.545 53.980 A102 102 0 0 0 -13.091 84.526Z" />
+        </group>
+        <group android:rotation="135">
+            <path android:fillColor="#211E1B" android:pathData="M-13.091 84.526 A90 90 0 0 1 -44 90 H-113 A90 90 0 0 1 -113 -90 H-44 A90 90 0 0 1 36.000 41.231 A42 42 0 0 1 6.545 19.004 A54 54 0 0 0 -44 -54 H-113 A54 54 0 0 0 -113 54 H-44 A54 54 0 0 0 -42.545 53.980 A102 102 0 0 0 -13.091 84.526Z" />
+        </group>
     </group>
 </vector>

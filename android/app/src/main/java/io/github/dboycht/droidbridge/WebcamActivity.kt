@@ -60,7 +60,7 @@ class WebcamActivity : ComponentActivity() {
         ui.header("USB 摄像头")
         title = ui.label(27f, true).apply { text = if (front) "前置摄像头" else "后置摄像头" }
         hint = ui.label(17f).apply { text = "正在连接 Windows…" }
-        ui.body(title, hint)
+        ui.body(title, hint, R.drawable.ic_camera)
         val action = if (front) "开启前置摄像头" else "开启后置摄像头"
         start = ui.action(action, ActionStyle.PRIMARY).apply {
             isEnabled = false

@@ -1,6 +1,12 @@
 package io.github.dboycht.droidbridge
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.drawable.GradientDrawable
+import android.text.Html
+import android.text.method.LinkMovementMethod
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -34,11 +40,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val ui = BridgeUi(this)
-        ui.header("USB  ·  " + BuildConfig.VERSION_NAME)
+        ui.header("关于") { showAbout(ui) }
         status = ui.label(28f, true).apply { text = "正在检查连接…" }
         hint = ui.label(17f)
-        ui.body(status, hint)
-        notifyButton = ui.action("开启连接通知", ActionStyle.SECONDARY).apply {
+        ui.body(status, hint, R.drawable.ic_link)
+        notifyButton = ui.action("开启连接通知", ActionStyle.PRIMARY).apply {
             setOnClickListener {
                 val prefs = getPreferences(MODE_PRIVATE)
                 if (Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("requested", false)) {
@@ -59,6 +65,39 @@ class MainActivity : Activity() {
         ui.bottom(notifyButton)
         ui.bottom(exitButton)
         setContentView(ui.root)
+    }
+
+    private fun showAbout(ui: BridgeUi) {
+        val dialog = AlertDialog.Builder(this).create()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = ui.dp(24)
+            setPadding(padding, padding, padding, padding)
+            background = GradientDrawable().apply {
+                cornerRadius = padding.toFloat()
+                setColor(0xfffaf9f5.toInt())
+            }
+            addView(TextView(context).apply {
+                textSize = 17f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(0xff211e1b.toInt())
+                setLinkTextColor(0xff795438.toInt())
+                movementMethod = LinkMovementMethod.getInstance()
+                text = Html.fromHtml(
+                    "<big><b>DroidBridge</b></big><br>版本 ${BuildConfig.VERSION_NAME}<br><br>" +
+                        "作者　Mizuki<br>许可　CC BY-NC 4.0<br><br>" +
+                        "<a href=\"https://github.com/dboycht/droidbridge\">github.com/dboycht/droidbridge</a>",
+                    Html.FROM_HTML_MODE_COMPACT
+                )
+                setPadding(0, 0, 0, padding)
+            })
+            addView(ui.action("关闭", ActionStyle.PRIMARY).apply {
+                setOnClickListener { dialog.dismiss() }
+            })
+        }
+        dialog.setView(ScrollView(this).apply { addView(content) })
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
     }
 
     override fun onStart() {
@@ -84,7 +123,7 @@ class MainActivity : Activity() {
     private fun render(state: ControlServer.State) {
         val (title, detail) = when (state) {
             ControlServer.State.WAITING -> "等待电脑连接" to
-                "用 USB 数据线连接电脑，在手机上允许 USB 调试。\n\n在电脑端选中此手机，点击「发起握手」。"
+                "连接数据线，允许 USB 调试。\n在电脑端选中手机并发起连接。"
             ControlServer.State.CONNECTED -> "已连接 Windows" to
                 "可在电脑端使用投屏、拍照或摄像头。\n切换到其他应用时，USB 连接会保持。"
             ControlServer.State.FAILED -> "无法开启控制通道" to

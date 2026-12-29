@@ -6,6 +6,23 @@ plugins {
 val productVersion = rootProject.file("../version.txt").readText().trim()
 val (major, minor, patch) = productVersion.split(".").map(String::toInt)
 
+// Keep the desktop and Android launchers on the same source artwork.
+abstract class LauncherResources : DefaultTask() {
+    @get:InputFile abstract val artwork: RegularFileProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun generate() {
+        artwork.get().asFile.copyTo(output.file("drawable-nodpi/launcher_art.png").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val task = tasks.register<LauncherResources>("prepare${variant.name.replaceFirstChar { it.uppercase() }}Launcher") {
+        artwork.set(rootProject.file("../brand/droidbridge-app-icon.png"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(task, LauncherResources::output)
+}
+
 android {
     namespace = "io.github.dboycht.droidbridge"
     compileSdk = 36
