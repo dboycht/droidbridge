@@ -18,4 +18,8 @@
     <ProjectReference Include="..\DroidBridge.Core\DroidBridge.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="DroidBridge.Media.Tests" />
+  </ItemGroup>
+
 </Project>

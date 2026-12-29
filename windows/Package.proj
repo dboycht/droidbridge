@@ -13,7 +13,8 @@
   <ItemGroup>
     <PackageDocs Include="$(Root)README.md;$(Root)LICENSE;$(Root)THIRD-PARTY-NOTICES.md;$(Root)version.txt" />
     <Required Include="DroidBridge.exe;DroidBridge.dll;DroidBridge.Core.dll;DroidBridge.Media.dll;DroidBridge.deps.json;DroidBridge.runtimeconfig.json;DirectNCore.dll" />
-    <Required Include="VcamSource/DroidBridge.VcamSource.comhost.dll;VcamSource/DroidBridge.VcamSource.dll;VcamSource/DroidBridge.VcamSource.deps.json;VcamSource/DroidBridge.VcamSource.runtimeconfig.json;VcamSource/DirectNCore.dll" />
+    <SourcePayload Include="DroidBridge.VcamSource.comhost.dll;DroidBridge.VcamSource.dll;DroidBridge.VcamSource.deps.json;DroidBridge.VcamSource.runtimeconfig.json;DirectNCore.dll" />
+    <Required Include="@(SourcePayload->'VcamSource/%(Identity)')" />
   </ItemGroup>
 
   <Target Name="Package">
@@ -22,6 +23,10 @@
     <Exec Command="&quot;$(DotNet)&quot; publish &quot;$(MSBuildThisFileDirectory)DroidBridge/DroidBridge.csproj&quot; $(PublishOptions) -o &quot;$(Stage).&quot;" />
     <Exec Command="&quot;$(DotNet)&quot; publish &quot;$(MSBuildThisFileDirectory)DroidBridge.VcamSource/DroidBridge.VcamSource.csproj&quot; $(PublishOptions) -o &quot;$(Stage)VcamSource&quot;" />
     <Error Condition="!Exists('$(Stage)%(Required.Identity)')" Text="Package is missing %(Required.Identity)." />
+    <GetFileHash Files="@(SourcePayload->'$(Stage)VcamSource/%(Identity)')" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="HashedSource" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(Stage)VcamSource/SHA256SUMS" Lines="@(HashedSource->'%(FileHash)  %(Filename)%(Extension)')" Overwrite="true" />
     <Copy SourceFiles="@(PackageDocs)" DestinationFolder="$(Stage)" />
     <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(Archive)" Overwrite="false" />
     <CallTarget Targets="CleanStage" />

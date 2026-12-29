@@ -46,6 +46,15 @@ public class AdbClientTests
     }
 
     [Fact]
+    public async Task List_devices_exit_five_without_output_suggests_normal_launch()
+    {
+        var client = new FakeAdbClient(new AdbCommandResult(5, string.Empty, string.Empty, false));
+        var ex = await Assert.ThrowsAsync<AdbException>(() => client.ListDevicesAsync());
+        Assert.Contains("退出码 5", ex.Message);
+        Assert.Contains("资源管理器", ex.Message);
+    }
+
+    [Fact]
     public async Task List_devices_throws_on_timeout()
     {
         var client = new FakeAdbClient(new AdbCommandResult(-1, string.Empty, string.Empty, true));

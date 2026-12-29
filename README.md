@@ -26,15 +26,19 @@ windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 
 ### Windows x64 安装与虚拟摄像头复测
 
-需要 Windows 11 x64 和系统级安装的 .NET 9 Desktop Runtime x64。投屏另需 scrcpy，手机摄像头解码另需 ffmpeg。把 ZIP 完整解压到固定目录，确保 Windows Camera Frame Server 的 Local Service 可读取 `VcamSource`，且该目录仅管理员可写，例如 `$env:ProgramFiles\DroidBridge`。在该目录打开 64 位管理员 PowerShell，注册媒体源一次。升级前先关闭摄像头使用方及 DroidBridge。若旧 DLL 仍被占用，将新包解压到另一个受保护的固定目录，再从新目录注册。
+需要 Windows 11 x64 和系统级安装的 .NET 9 Desktop Runtime x64。投屏另需 scrcpy，手机摄像头解码另需 ffmpeg。首次安装时，把可信 ZIP 完整解压到 Program Files 下新的独立目录，例如 `$env:ProgramFiles\DroidBridge-1.0.2`。保留继承的访问权限。关闭使用摄像头的应用和 DroidBridge，再从解压目录中的 64 位管理员 PowerShell 执行所需操作。
 
-```powershell
-& "$env:SystemRoot\System32\regsvr32.exe" (Resolve-Path '.\VcamSource\DroidBridge.VcamSource.comhost.dll').Path
-```
+| 操作 | 管理员命令 |
+| --- | --- |
+| 首次安装 | `(Start-Process .\DroidBridge.exe '--install-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode` |
+| 升级、移动目录或修复 | `(Start-Process .\DroidBridge.exe '--repair-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode` |
+| 从当前注册目录卸载 | `(Start-Process .\DroidBridge.exe '--uninstall-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode` |
 
-1. 在普通 PowerShell 执行 `(Start-Process .\DroidBridge.exe -ArgumentList '--check-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode`。退出码 0 表示 64 位 COM 注册和媒体源文件检查通过。此检查仅读取注册表及文件。
+退出码 0 表示注册变更已核对。升级时先把新包解压到不同目录，保留上一套文件，再从新目录执行修复。若要切回，关闭摄像头使用方，在旧包目录运行修复。若旧包只有媒体源且没有修复入口，可从原受保护目录按旧版说明使用系统 x64 `regsvr32.exe` 注册旧宿主。每次只运行一个注册工具。写入失败时，入口会尝试恢复原注册键值并报告结果。卸载成功后可以移走包目录。Frame Server 仍占用旧 DLL 时，等下次正常重启后再清理。
+
+1. 在普通 PowerShell 执行 `(Start-Process .\DroidBridge.exe '--diagnose-virtual-camera' -NoNewWindow -Wait -PassThru).ExitCode`。它读取注册来源、冲突视图、x64 运行时、媒体源校验值、Frame Server 状态及共享帧头。退出码 0 表示注册、运行时和包的静态检查通过。共享帧通常只在打开摄像头后有新序号。
 2. 双击 `DroidBridge.exe`，连接已授权手机，点「摄像头」，再在手机上确认开启。先确认 DroidBridge 内的预览出画。若显示「仅预览」，记录横幅的具体失败步骤和 HRESULT。
-3. 保持会话开启，在 Windows 摄像头列表中选择 `DroidBridge (Windows 虚拟摄像头)`。分别用 WinRT 采集工具和要使用的应用确认有连续画面。若能枚举但画面全黑，核对 Frame Server 能否读取 `%ProgramData%\DroidBridge\vcam-frame.bin`。
+3. 保持会话开启，在 Windows 摄像头列表中选择 `DroidBridge (Windows 虚拟摄像头)`。分别用 WinRT 采集工具和要使用的应用确认有连续画面。若能枚举但画面全黑，运行诊断以确认共享帧序号在推进，再从 ETW Provider `964d4572-adb9-4f3a-8170-fcbecec27467` 查看媒体源的 `AccessDenied`、`InvalidHeader`、`NegotiatedType` 或 `SampleFailed` 事件。普通账户的 ACL 检查仅提供线索，以 Frame Server 实际读取结果为准。
 4. 在 DroidBridge 停止摄像头，再刷新第三方应用的摄像头列表，确认虚拟设备消失。重开并切换前后镜头，确认设备重新可选并恢复画面。
 
 ## Android 端构建与运行
@@ -71,7 +75,7 @@ Windows 应用要在摄像头列表中选择 DroidBridge，还需桌面端完成
 
 ## 发布分工
 
-使用 .NET 9 SDK 从仓库根目录执行 `dotnet msbuild windows/Package.proj`，同时发布 WPF 和 x64 COM 媒体源。输出 `dist/DroidBridge-<版本>-win-x64.zip`。同名 ZIP 已存在时停止。用 `tar -tf <ZIP路径>` 核对包中有 `DroidBridge.exe`、`VcamSource/DroidBridge.VcamSource.comhost.dll`、同目录的托管 DLL、运行配置、依赖清单及 `DirectNCore.dll`。
+使用 .NET 9 SDK 从仓库根目录执行 `dotnet msbuild windows/Package.proj`，同时发布 WPF 和 x64 COM 媒体源。输出 `dist/DroidBridge-<版本>-win-x64.zip`。同名 ZIP 已存在时停止。用 `tar -tf <ZIP路径>` 核对包中有 `DroidBridge.exe`、完整的 `VcamSource/` 和该目录的五项 `SHA256SUMS` 校验清单。
 
 在 macOS 上使用 JDK 21、Android SDK 36 和 Build Tools 36.0.0。维护者在仓库根目录运行 `bash android/package-apk.sh /绝对路径/签名库.jks 密钥别名`，按提示输入密码。签名库保存在仓库外，升级时沿用原签名，核对输出的证书 SHA-256 指纹。调试版与正式版签名不同时无法直接覆盖，安装前请先备份应用数据。
 

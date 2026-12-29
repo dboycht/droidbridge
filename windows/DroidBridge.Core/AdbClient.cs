@@ -32,6 +32,12 @@ public class AdbClient
             throw new AdbException("adb devices 超时。");
         }
 
+        if (result.ExitCode == 5 && string.IsNullOrWhiteSpace(result.StandardOutput) &&
+            string.IsNullOrWhiteSpace(result.StandardError))
+        {
+            throw new AdbException("adb devices 执行失败（退出码 5，未返回输出）。若从受限工具会话启动，请从资源管理器重新打开 DroidBridge 后刷新。");
+        }
+
         if (result.ExitCode != 0 &&
             !result.StandardOutput.Contains("List of devices attached", StringComparison.OrdinalIgnoreCase))
         {

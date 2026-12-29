@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.MemoryMappedFiles;
+using DroidBridge.VcamSource.Utilities;
 
 namespace DroidBridge.VcamSource
 {
@@ -19,6 +20,7 @@ namespace DroidBridge.VcamSource
         private MemoryMappedFile? _map;
         private MemoryMappedViewAccessor? _view;
         private DateTime _lastOpenAttempt = DateTime.MinValue;
+        private string? _reportedState;
 
         public byte[] CurrentFrame => _frame;
 
@@ -41,12 +43,14 @@ namespace DroidBridge.VcamSource
                     var seq2 = view.ReadInt64(16);
                     if (seq1 == seq2 && (seq2 & 1) == 0)
                     {
+                        ReportState("FrameReady");
                         return;
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                ReportState("ReadFailed", ex.HResult);
                 CloseMapping();
             }
 
@@ -66,26 +70,64 @@ namespace DroidBridge.VcamSource
             }
 
             _lastOpenAttempt = DateTime.UtcNow;
+            FileStream? stream = null;
             try
             {
-                if (!File.Exists(FilePath))
+                stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                if (stream.Length < HeaderBytes + FrameBytes)
                 {
+                    ReportState("InvalidHeader");
                     return;
                 }
 
-                var stream = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                 _map = MemoryMappedFile.CreateFromFile(stream, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+                stream = null;
                 _view = _map.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
                 var magic = new byte[4];
                 _view.ReadArray(0, magic, 0, 4);
-                if (magic[0] != (byte)'D' || magic[1] != (byte)'C' || magic[2] != (byte)'V' || magic[3] != (byte)'1')
+                if (!magic.AsSpan().SequenceEqual("DCV1"u8) ||
+                    _view.ReadInt32(4) != Width || _view.ReadInt32(8) != Height || _view.ReadInt32(12) != Width)
                 {
+                    ReportState("InvalidHeader");
                     CloseMapping();
                 }
             }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                ReportState("FileMissing");
+                CloseMapping();
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                ReportState("AccessDenied", ex.HResult);
+                CloseMapping();
+            }
+            catch (Exception ex)
+            {
+                ReportState("OpenFailed", ex.HResult);
+                CloseMapping();
+            }
+            finally
+            {
+                stream?.Dispose();
+            }
+        }
+
+        private void ReportState(string state, int? hresult = null)
+        {
+            if (_reportedState == state)
+            {
+                return;
+            }
+
+            _reportedState = state;
+            try
+            {
+                EventProvider.LogInfo(hresult is null ? state : $"{state} 0x{hresult:X8}");
+            }
             catch (Exception)
             {
-                CloseMapping();
+                // Diagnostic logging must not interrupt a media sample.
             }
         }
 

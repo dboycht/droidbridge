@@ -23,6 +23,7 @@ namespace DroidBridge.VcamSource
         private IComObject<IMFStreamDescriptor>? _descriptor;
         private IComObject<IMFVideoSampleAllocatorEx>? _allocator;
         private _MF_STREAM_STATE _state;
+        private int _sampleFailureReported;
 
         public MediaStream(MediaSource source, uint index)
         {
@@ -68,9 +69,11 @@ namespace DroidBridge.VcamSource
             if (type != null)
             {
                 allocator.Object.InitializeSampleAllocator(NUM_ALLOCATOR_SAMPLES, type).ThrowOnError();
+                ReportNegotiatedType(type);
             }
 
             queue.Object.QueueEventParamVar((uint)__MIDL___MIDL_itf_mfobjects_0000_0013_0001.MEStreamStarted, Guid.Empty, HRESULTS.S_OK, null).ThrowOnError();
+            Interlocked.Exchange(ref _sampleFailureReported, 0);
             _state = _MF_STREAM_STATE.MF_STREAM_STATE_RUNNING;
             return HRESULTS.S_OK;
         }
@@ -228,10 +231,34 @@ namespace DroidBridge.VcamSource
                     return HRESULTS.S_OK;
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                if (Interlocked.Exchange(ref _sampleFailureReported, 1) == 0)
+                {
+                    ReportDiagnostic($"SampleFailed 0x{ex.HResult:X8}");
+                }
                 return HRESULTS.E_FAIL;
             }
+        }
+
+        private static void ReportNegotiatedType(IMFMediaType type)
+        {
+            try
+            {
+                if (type.GetGUID(MFConstants.MF_MT_SUBTYPE, out var subtype).IsSuccess &&
+                    type.GetUINT64(MFConstants.MF_MT_FRAME_SIZE, out var size).IsSuccess &&
+                    type.GetUINT64(MFConstants.MF_MT_FRAME_RATE, out var rate).IsSuccess)
+                {
+                    ReportDiagnostic($"NegotiatedType {subtype:B} {size >> 32}x{(uint)size} {rate >> 32}/{(uint)rate}");
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private static void ReportDiagnostic(string message)
+        {
+            try { EventProvider.LogInfo(message); }
+            catch (Exception) { }
         }
 
         public HRESULT SetStreamState(_MF_STREAM_STATE value)

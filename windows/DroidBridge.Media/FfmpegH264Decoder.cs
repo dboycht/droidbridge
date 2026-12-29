@@ -11,10 +11,13 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly Stream _stdin;
+    private readonly Stream _stdout;
+    private readonly CancellationTokenSource _stopReading = new();
     private readonly Task _readTask;
     private readonly Task<string> _stderrTask;
     private readonly int _width;
     private readonly int _height;
+    private int _disposed;
 
     public FfmpegH264Decoder(int width, int height, int fps = 30)
     {
@@ -57,6 +60,7 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
         }
 
         _stdin = _process.StandardInput.BaseStream;
+        _stdout = _process.StandardOutput.BaseStream;
         _stderrTask = _process.StandardError.ReadToEndAsync();
         _readTask = Task.Run(ReadLoopAsync);
     }
@@ -89,7 +93,6 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
     {
         var frameSize = _width * _height * 3 / 2;
         var buffer = new byte[frameSize];
-        var stdout = _process.StandardOutput.BaseStream;
         try
         {
             while (true)
@@ -97,17 +100,21 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
                 var read = 0;
                 while (read < frameSize)
                 {
-                    var n = await stdout.ReadAsync(buffer.AsMemory(read, frameSize - read)).ConfigureAwait(false);
+                    var n = await _stdout.ReadAsync(buffer.AsMemory(read, frameSize - read), _stopReading.Token).ConfigureAwait(false);
                     if (n == 0)
                     {
                         var error = await ReadErrorAsync().ConfigureAwait(false);
-                        Faulted?.Invoke(string.IsNullOrEmpty(error) ? "视频解码器已退出" : $"视频解码器已退出：{error}");
+                        if (!_stopReading.IsCancellationRequested)
+                        {
+                            Faulted?.Invoke(string.IsNullOrEmpty(error) ? "视频解码器已退出" : $"视频解码器已退出：{error}");
+                        }
                         return;
                     }
 
                     read += n;
                 }
 
+                _stopReading.Token.ThrowIfCancellationRequested();
                 FrameDecoded?.Invoke(buffer, _width, _height);
             }
         }
@@ -115,6 +122,7 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
         {
             // 停止时关闭进程导致读取中断。
         }
+        catch (OperationCanceledException) when (_stopReading.IsCancellationRequested) { }
     }
 
     private async Task<string> ReadErrorAsync()
@@ -133,6 +141,12 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _stopReading.Cancel();
         try
         {
             _stdin.Dispose();
@@ -163,6 +177,16 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
             // 忽略等待超时。
         }
 
+        try { _stdout.Dispose(); } catch (Exception) { }
+        try
+        {
+            await _readTask.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A faulted reader has already stopped invoking frame callbacks.
+        }
+
         try
         {
             _process.Dispose();
@@ -171,6 +195,7 @@ public sealed class FfmpegH264Decoder : IAsyncDisposable
         {
             // 忽略句柄释放异常。
         }
+        _stopReading.Dispose();
     }
 
     private static string ResolveFfmpegPath()
