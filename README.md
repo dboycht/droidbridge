@@ -46,6 +46,10 @@ scrcpy.exe --serial SERIAL --no-audio --video-codec=h264 --max-size=1920 --max-f
 
 左键点击或按住拖动。手动启动时请单独关闭投屏窗口，断开 DroidBridge 控制通道不会终止手动启动的进程。桌面端集成遵循[投屏会话约定](protocol/mirror-v1.md)。
 
+## USB 拍照回传
+
+桌面端按[照片协议 v1](protocol/photo-v1.md)发起请求。手机首次进入拍摄页需允许相机权限，预览后点“拍照并复制到电脑”。手机仅在收到电脑的成功回执后提示已复制。取消请求不会触发自动重拍。照片通过独立的 ADB 通道发送，不保存到手机相册。
+
 ## 发布分工
 
 两端共用根目录的 `version.txt`。仅在维护者明确要求时，由 Mac 端升号、创建不带 v 前缀的标签并管理 GitHub Release。Mac 提供 APK，Windows 提供桌面端和虚拟摄像头安装包。两端从同一提交构建，附件齐备并经维护者确认后由 Mac 发布。

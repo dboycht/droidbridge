@@ -22,6 +22,17 @@ class ControlService : Service() {
     private var state = ControlServer.State.WAITING
     private var generation = 0
     private var observer: ((ControlServer.State) -> Unit)? = null
+    private var photoOwner: Runnable? = null
+
+    internal fun acquirePhoto(owner: Runnable): Boolean {
+        if (state != ControlServer.State.CONNECTED || photoOwner != null) return false
+        photoOwner = owner
+        return true
+    }
+
+    internal fun releasePhoto(owner: Runnable) {
+        if (photoOwner === owner) photoOwner = null
+    }
 
     override fun onBind(intent: Intent): Binder = LocalBinder()
 
@@ -104,6 +115,8 @@ class ControlService : Service() {
     }
 
     private fun stopSession() {
+        photoOwner?.run()
+        photoOwner = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
