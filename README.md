@@ -34,7 +34,17 @@ adb -s SERIAL install -r android/app/build/outputs/apk/debug/app-debug.apk
 adb -s SERIAL shell am start -W -n io.github.dboycht.droidbridge/.MainActivity
 ```
 
-支持 Android 10 及以上。手机显示“等待电脑连接”后，由 Windows 按控制协议发起握手。收到 welcome 后应显示“已连接 Windows”。离开手机页面会关闭会话，重新进入后可再次连接。
+支持 Android 10 及以上。手机显示“已连接 Windows”后可切换应用。可从手机页面、连接通知或 Windows 端断开。Android 13 及以上可选择允许通知。应用声明 CHANGE_NETWORK_STATE 以满足 connectedDevice 前台服务的启动条件，不修改网络配置。
+
+## USB 投屏与反控
+
+两端保持握手后，可用 [scrcpy 官方发行包](https://github.com/Genymobile/scrcpy/releases)在独立窗口投屏。将 SERIAL 替换为握手使用的同一台 USB 设备序列号。
+
+```powershell
+scrcpy.exe --serial SERIAL --no-audio --video-codec=h264 --max-size=1920 --max-fps=60 --video-bit-rate=12M
+```
+
+左键点击或按住拖动。手动启动时请单独关闭投屏窗口，断开 DroidBridge 控制通道不会终止手动启动的进程。桌面端集成遵循[投屏会话约定](protocol/mirror-v1.md)。
 
 ## 发布分工
 
