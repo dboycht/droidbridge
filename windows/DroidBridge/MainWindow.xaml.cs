@@ -1174,6 +1174,7 @@ public partial class MainWindow : Window
         ShowPhotoMessage(
             $"摄像头运行中 · {profile.Label} · 采集目标 {targetText} · {stats} · 输出 1280×720@30 · 旋转 {turns * 90}°{vcNote}",
             PhotoNoticeKind.Running);
+        SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Running, "运行中");
     }
 
     /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
