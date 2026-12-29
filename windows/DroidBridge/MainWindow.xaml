@@ -3,9 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DroidBridge"
         Width="880"
-        Height="620"
-        MinWidth="760"
-        MinHeight="540"
+        Height="700"
+        MinWidth="860"
+        MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource PageBackgroundBrush}"
         FontFamily="Segoe UI, Microsoft YaHei UI"
@@ -67,13 +67,20 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Button x:Name="RefreshButton" Grid.Column="0" Content="刷新设备" Style="{StaticResource PrimaryButtonStyle}" Click="RefreshButton_Click" />
                 <Button x:Name="HandshakeButton" Grid.Column="1" Content="发起握手" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" Click="HandshakeButton_Click" />
                 <Button x:Name="MirrorButton" Grid.Column="2" Content="投屏" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在独立窗口投屏并支持鼠标点击拖动" Click="MirrorButton_Click" />
                 <Button x:Name="PhotoButton" Grid.Column="3" Content="拍照" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在手机上拍照并复制到剪贴板" Click="PhotoButton_Click" />
-                <TextBlock x:Name="HandshakeHint" Grid.Column="4" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+                <Button x:Name="CameraButton" Grid.Column="4" Content="摄像头" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在手机上开启摄像头并发送到虚拟摄像头" Click="CameraButton_Click" />
+                <ComboBox x:Name="LensCombo" Grid.Column="5" Width="84" Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False" SelectedIndex="0" SelectionChanged="LensCombo_SelectionChanged">
+                    <ComboBoxItem Content="后置镜头" />
+                    <ComboBoxItem Content="前置镜头" />
+                </ComboBox>
+                <TextBlock x:Name="HandshakeHint" Grid.Column="6" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
             </Grid>
 
             <Border x:Name="ErrorBanner" Grid.Row="1" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
@@ -121,6 +128,10 @@
                     <TextBlock x:Name="EmptyTitle" Text="未检测到 Android 设备" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,16,0,0" />
                     <TextBlock x:Name="EmptyBody" FontSize="12.5" LineHeight="21" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,0" />
                 </StackPanel>
+
+                <Border x:Name="WebcamPanel" Visibility="Collapsed" VerticalAlignment="Bottom" Height="300" Background="Black" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+                    <Image x:Name="WebcamImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                </Border>
             </Grid>
         </Grid>
 

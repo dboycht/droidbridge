@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DroidBridge.Core\DroidBridge.Core.csproj" />
+    <ProjectReference Include="..\DroidBridge.Media\DroidBridge.Media.csproj" />
   </ItemGroup>
 
 </Project>

@@ -9,6 +9,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DroidBridge", "DroidBridge\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DroidBridge.Core.Tests", "DroidBridge.Core.Tests\DroidBridge.Core.Tests.csproj", "{98D88571-34B3-4E43-86DF-EECF7AF1E7B6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DroidBridge.Media", "DroidBridge.Media\DroidBridge.Media.csproj", "{147B35B7-8DE7-472B-ACEA-A6D42836B096}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DroidBridge.Media.Tests", "DroidBridge.Media.Tests\DroidBridge.Media.Tests.csproj", "{7ECFED51-659C-4C34-BF6C-E344A717BE8C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +59,30 @@ Global
 		{98D88571-34B3-4E43-86DF-EECF7AF1E7B6}.Release|x64.Build.0 = Release|Any CPU
 		{98D88571-34B3-4E43-86DF-EECF7AF1E7B6}.Release|x86.ActiveCfg = Release|Any CPU
 		{98D88571-34B3-4E43-86DF-EECF7AF1E7B6}.Release|x86.Build.0 = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|x64.Build.0 = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Debug|x86.Build.0 = Debug|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|Any CPU.Build.0 = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|x64.ActiveCfg = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|x64.Build.0 = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|x86.ActiveCfg = Release|Any CPU
+		{147B35B7-8DE7-472B-ACEA-A6D42836B096}.Release|x86.Build.0 = Release|Any CPU
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|Any CPU.Build.0 = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|x64.ActiveCfg = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|x64.Build.0 = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|x86.ActiveCfg = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Debug|x86.Build.0 = Debug|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|Any CPU.ActiveCfg = Release|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|Any CPU.Build.0 = Release|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|x64.ActiveCfg = Release|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|x64.Build.0 = Release|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|x86.ActiveCfg = Release|x64
+		{7ECFED51-659C-4C34-BF6C-E344A717BE8C}.Release|x86.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
