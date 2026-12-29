@@ -1,6 +1,6 @@
 # DroidBridge
 
-通过一根 USB 数据线连接 Android 手机与 Windows 11 电脑。手机需开启 USB 调试并授权这台电脑。目标功能见[五阶段开发大纲](PLAN.md)。当前阶段：Windows 端已有可运行桌面端骨架（ADB 设备发现与授权状态），握手协议与其余功能待开发。
+通过一根 USB 数据线连接 Android 手机与 Windows 11 电脑。手机需开启 USB 调试并授权这台电脑。参阅[五阶段开发大纲](PLAN.md)和[控制协议 v1](protocol/control-v1.md)。
 
 ## 两端分工
 
@@ -22,7 +22,19 @@ dotnet test windows\DroidBridge.Core.Tests\DroidBridge.Core.Tests.csproj -c Debu
 windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 ```
 
-桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。握手协议落地前，界面「发起握手」按钮保持禁用。
+桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。
+
+## Android 端构建与运行
+
+使用 JDK 21 和 Android SDK 36，设置 `JAVA_HOME`、`ANDROID_HOME`。在仓库根目录用 PowerShell 执行以下命令，将 SERIAL 换成已授权的 USB 设备序列号。macOS 将启动器换为 `./android/gradlew`。
+
+```powershell
+./android/gradlew.bat -p android :app:assembleDebug
+adb -s SERIAL install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb -s SERIAL shell am start -W -n io.github.dboycht.droidbridge/.MainActivity
+```
+
+支持 Android 10 及以上。手机显示“等待电脑连接”后，由 Windows 按控制协议发起握手。收到 welcome 后应显示“已连接 Windows”。离开手机页面会关闭会话，重新进入后可再次连接。
 
 ## 发布分工
 
