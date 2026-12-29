@@ -8,12 +8,13 @@ import android.util.MalformedJsonException
 import java.io.EOFException
 import java.io.IOException
 import java.io.StringReader
-import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
 internal class ControlSession(private val socket: LocalSocket) {
-    private val input = socket.inputStream.buffered()
-    private val line = ByteArray(4096)
+    private val frames = ControlFrames(socket.inputStream, SystemClock::elapsedRealtime) {
+        socket.soTimeout = it
+    }
+    private val decoder = Charsets.UTF_8.newDecoder()
 
     private fun send(message: String) {
         socket.outputStream.write((message + "\n").toByteArray())
@@ -44,26 +45,15 @@ internal class ControlSession(private val socket: LocalSocket) {
 
     // Bound the whole frame, including peers trickling one byte at a time.
     private fun readMessage(timeoutMs: Long): Map<String, Any> {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        var size = 0
-        while (true) {
-            val left = deadline - SystemClock.elapsedRealtime()
-            if (left <= 0) throw IOException("Frame timeout")
-            if (input.available() == 0) socket.soTimeout = left.toInt()
-            val byte = input.read()
-            if (byte == -1) throw EOFException()
-            if (byte == 10) break
-            require(size < line.size)
-            line[size++] = byte.toByte()
-        }
+        val line = frames.read(timeoutMs)
         try {
-            val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(line, 0, size))
+            val text = decoder.decode(line)
             val fields = mutableMapOf<String, Any>()
             JsonReader(StringReader(text.toString())).use { reader ->
                 reader.beginObject()
                 while (reader.hasNext()) {
                     val name = reader.nextName()
-                    if (name !in setOf("type", "app", "v", "id")) {
+                    if (name != "type" && name != "app" && name != "v" && name != "id") {
                         reader.skipValue()
                         continue
                     }

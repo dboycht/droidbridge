@@ -2,6 +2,7 @@ package io.github.dboycht.droidbridge
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -25,7 +26,17 @@ internal class BridgeUi(private val screen: Activity, dark: Boolean = false) {
     private val accent = Color.rgb(0, 99, 91)
     private val ink = if (dark) Color.WHITE else Color.rgb(19, 39, 47)
     private val muted = if (dark) Color.rgb(206, 221, 225) else Color.rgb(67, 91, 101)
-    val root = LinearLayout(screen).apply {
+    // Reapply original sp values, including Android's nonlinear scaling, without
+    // recreating the Activity that owns the camera and its USB stream.
+    private val fontSizes = mutableMapOf<TextView, Float>()
+    val root: LinearLayout = object : LinearLayout(screen) {
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            super.onConfigurationChanged(newConfig)
+            fontSizes.forEach { (label, sp) -> label.textSize = sp }
+            requestLayout()
+            ViewCompat.requestApplyInsets(this)
+        }
+    }.apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(if (dark) Color.rgb(10, 18, 23) else Color.rgb(244, 248, 248))
     }
@@ -56,6 +67,7 @@ internal class BridgeUi(private val screen: Activity, dark: Boolean = false) {
     fun dp(value: Int) = (value * screen.resources.displayMetrics.density).roundToInt()
 
     fun label(size: Float, strong: Boolean = false) = TextView(screen).apply {
+        fontSizes[this] = size
         textSize = size
         setTextColor(if (strong) ink else muted)
         if (strong) typeface = Typeface.DEFAULT_BOLD
@@ -94,6 +106,7 @@ internal class BridgeUi(private val screen: Activity, dark: Boolean = false) {
     }
 
     fun action(title: String, style: ActionStyle) = Button(screen).apply {
+        fontSizes[this] = 16f
         text = title
         isAllCaps = false
         textSize = 16f
