@@ -20,9 +20,21 @@ public sealed class WebcamClient
         _timing = timing ?? new WebcamTiming();
     }
 
+    public Task<WebcamConnection> ConnectAsync(
+        string serial,
+        string lens,
+        Action<WebcamProgress>? onProgress = null,
+        CancellationToken cancellationToken = default) =>
+        ConnectAsync(serial, lens, WebcamProfile.Default, onProgress, cancellationToken);
+
+    /// <summary>
+    /// 建立摄像头流。<paramref name="profile"/> 非 null 时在启动命令追加 <c>--es profile ID</c>；
+    /// 为 null 时不传 profile（用于验证旧客户端/手机端默认档位）。
+    /// </summary>
     public async Task<WebcamConnection> ConnectAsync(
         string serial,
         string lens,
+        WebcamProfile? profile,
         Action<WebcamProgress>? onProgress = null,
         CancellationToken cancellationToken = default)
     {
@@ -38,12 +50,18 @@ public sealed class WebcamClient
 
         var requestId = Guid.NewGuid().ToString("N");
         onProgress?.Invoke(WebcamProgress.Starting);
+        List<string> extras = ["--es", "request", requestId, "--es", "lens", lens];
+        if (profile is not null)
+        {
+            extras.AddRange(["--es", "profile", profile.Id]);
+        }
+
         try
         {
             await _adb.StartActivityWithExtrasAsync(
                 serial,
                 WebcamProtocol.ActivityComponent,
-                ["--es", "request", requestId, "--es", "lens", lens],
+                extras,
                 cancellationToken).ConfigureAwait(false);
         }
         catch (AdbException ex)

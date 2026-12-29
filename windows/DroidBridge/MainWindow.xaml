@@ -58,12 +58,12 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -76,22 +76,30 @@
                 <Button x:Name="MirrorButton" Grid.Column="2" Content="投屏" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在独立窗口投屏并支持鼠标点击拖动" Click="MirrorButton_Click" />
                 <Button x:Name="PhotoButton" Grid.Column="3" Content="拍照" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在手机上拍照并复制到剪贴板" Click="PhotoButton_Click" />
                 <Button x:Name="CameraButton" Grid.Column="4" Content="摄像头" Style="{StaticResource SecondaryButtonStyle}" Margin="10,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" ToolTip="握手成功后可在手机上开启摄像头并发送到虚拟摄像头" Click="CameraButton_Click" />
-                <ComboBox x:Name="LensCombo" Grid.Column="5" Width="84" Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False" SelectedIndex="0" SelectionChanged="LensCombo_SelectionChanged">
+                <TextBlock x:Name="HandshakeHint" Grid.Column="5" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
+                <TextBlock Text="投屏档位" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox x:Name="MirrorProfileCombo" AutomationProperties.AutomationId="MirrorProfileCombo" Width="212" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="切换后下次投屏生效；实际帧率受屏幕变化和设备支持影响" />
+                <TextBlock Text="摄像头档位" VerticalAlignment="Center" Margin="18,0,0,0" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox x:Name="WebcamProfileCombo" AutomationProperties.AutomationId="WebcamProfileCombo" Width="218" Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="重新启动摄像头时生效；虚拟输出固定 1280×720 NV12@30" />
+                <TextBlock Text="镜头" VerticalAlignment="Center" Margin="18,0,0,0" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                <ComboBox x:Name="LensCombo" AutomationProperties.AutomationId="LensCombo" Width="92" Margin="8,0,0,0" VerticalAlignment="Center" IsEnabled="False" SelectedIndex="0" SelectionChanged="LensCombo_SelectionChanged">
                     <ComboBoxItem Content="后置镜头" />
                     <ComboBoxItem Content="前置镜头" />
                 </ComboBox>
-                <TextBlock x:Name="HandshakeHint" Grid.Column="6" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource TextTertiaryBrush}" TextTrimming="CharacterEllipsis" />
-            </Grid>
+            </StackPanel>
 
-            <Border x:Name="ErrorBanner" Grid.Row="1" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
+            <Border x:Name="ErrorBanner" Grid.Row="2" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
                 <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <Border x:Name="PhotoBanner" Grid.Row="2" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
+            <Border x:Name="PhotoBanner" Grid.Row="3" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
                 <TextBlock x:Name="PhotoBannerText" Foreground="#1D4ED8" FontSize="12" TextWrapping="Wrap" />
             </Border>
 
-            <Grid Grid.Row="3" Margin="0,14,0,0">
+            <Grid Grid.Row="4" Margin="0,14,0,0">
                 <ListBox x:Name="DeviceList"
                          Background="Transparent"
                          BorderThickness="0"

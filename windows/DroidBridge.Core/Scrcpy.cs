@@ -7,17 +7,21 @@ namespace DroidBridge.Core;
 /// <summary>按 protocol/mirror-v1.md 启动 scrcpy 投屏子进程。</summary>
 public static class ScrcpyLauncher
 {
-    public static IReadOnlyList<string> BuildArguments(string serial) =>
-    [
-        "--serial", serial,
-        "--no-audio",
-        "--video-codec=h264",
-        "--max-size=1920",
-        "--max-fps=60",
-        "--video-bit-rate=12M",
-    ];
+    public static IReadOnlyList<string> BuildArguments(string serial, MirrorProfile? profile = null)
+    {
+        var selected = profile ?? MirrorProfile.Default;
+        return
+        [
+            "--serial", serial,
+            "--no-audio",
+            "--video-codec=h264",
+            $"--max-size={selected.MaxSize}",
+            $"--max-fps={selected.MaxFps}",
+            $"--video-bit-rate={selected.VideoBitRate}",
+        ];
+    }
 
-    public static ScrcpyProcess Start(string scrcpyPath, string adbPath, string serial)
+    public static ScrcpyProcess Start(string scrcpyPath, string adbPath, string serial, MirrorProfile? profile = null)
     {
         if (string.IsNullOrWhiteSpace(scrcpyPath))
         {
@@ -45,7 +49,7 @@ public static class ScrcpyLauncher
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in BuildArguments(serial))
+        foreach (var argument in BuildArguments(serial, profile))
         {
             startInfo.ArgumentList.Add(argument);
         }

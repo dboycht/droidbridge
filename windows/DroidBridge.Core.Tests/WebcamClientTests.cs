@@ -18,6 +18,7 @@ public class WebcamClientTests
         public List<int> RemovedForwards { get; } = [];
         public string? LastRequestId { get; private set; }
         public string? LastLens { get; private set; }
+        public string? LastProfile { get; private set; }
         public bool AmStartFails { get; set; }
 
         public override Task<AdbCommandResult> ExecuteAsync(
@@ -48,6 +49,12 @@ public class WebcamClientTests
                 if (lensIndex >= 0 && lensIndex + 1 < args.Length)
                 {
                     LastLens = args[lensIndex + 1];
+                }
+
+                var profileIndex = Array.IndexOf(args, "profile");
+                if (profileIndex >= 0 && profileIndex + 1 < args.Length)
+                {
+                    LastProfile = args[profileIndex + 1];
                 }
 
                 return Task.FromResult(new AdbCommandResult(0, "Starting: Intent\nStatus: ok\n", string.Empty, false));
@@ -189,6 +196,7 @@ public class WebcamClientTests
 
         Assert.Equal(new WebcamInfo(1920, 1080, 30), connection.Info);
         Assert.Equal("front", adb.LastLens);
+        Assert.Equal("balanced", adb.LastProfile);
         Assert.Matches("^[a-f0-9]{32}$", adb.LastRequestId);
         Assert.Equal(["localabstract:droidbridge.webcam.v1." + adb.LastRequestId], adb.ForwardSpecs);
         Assert.Contains(adb.Commands, c => c.Contains("WebcamActivity --es request " + adb.LastRequestId + " --es lens front"));
@@ -217,6 +225,48 @@ public class WebcamClientTests
         await connection.StopAsync();
         await connection.StopAsync();
         Assert.Equal([server.Port], adb.RemovedForwards);
+    }
+
+    [Fact]
+    public async Task Connect_passes_selected_profile_extra()
+    {
+        await using var server = StreamServer.Start(async (_, stream) =>
+        {
+            await WriteAsciiAsync(stream, "READY\n");
+            await WriteAsciiAsync(stream, "H264 1280 720 15\n");
+            await Task.Delay(150);
+        });
+        var adb = new FakeAdbClient(server.Port);
+        var client = new WebcamClient(adb, FastTiming);
+
+        var connection = await client.ConnectAsync(Serial, "back", WebcamProfile.Economy);
+
+        Assert.Equal("economy", adb.LastProfile);
+        Assert.Contains(
+            adb.Commands,
+            c => c.Contains("WebcamActivity --es request " + adb.LastRequestId + " --es lens back --es profile economy"));
+        Assert.Equal(new WebcamInfo(1280, 720, 15), connection.Info);
+        await connection.StopAsync();
+    }
+
+    [Fact]
+    public async Task Connect_without_profile_omits_profile_extra()
+    {
+        await using var server = StreamServer.Start(async (_, stream) =>
+        {
+            await WriteAsciiAsync(stream, "READY\n");
+            await WriteAsciiAsync(stream, "H264 1920 1080 30\n");
+            await Task.Delay(150);
+        });
+        var adb = new FakeAdbClient(server.Port);
+        var client = new WebcamClient(adb, FastTiming);
+
+        var connection = await client.ConnectAsync(Serial, "back", (WebcamProfile?)null);
+
+        Assert.Null(adb.LastProfile);
+        Assert.DoesNotContain(adb.Commands, c => c.Contains("--es profile"));
+        Assert.Equal(new WebcamInfo(1920, 1080, 30), connection.Info);
+        await connection.StopAsync();
     }
 
     [Theory]

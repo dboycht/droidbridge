@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -52,6 +53,7 @@ public partial class MainWindow : Window
     private string? _mirrorError;
     private ScrcpyProcess? _mirror;
     private bool _mirrorStarting;
+    private string? _mirrorProfileLabel;
     private string? _sessionTitle;
     private string? _sessionWelcomeApp;
     private long _lastHeartbeatId;
@@ -67,7 +69,6 @@ public partial class MainWindow : Window
     private Task? _webcamTask;
     private bool _webcamActive;
     private string? _webcamFault;
-    private string? _webcamInfoText;
     private int _webcamRotationTurns;
     private VirtualCameraFrameWriter? _vcWriter;
     private VirtualCameraHost? _vcHost;
@@ -79,8 +80,18 @@ public partial class MainWindow : Window
 
         public required WriteableBitmap Bitmap { get; init; }
 
+        public required WebcamProfile Profile { get; init; }
+
+        public required string TargetText { get; init; }
+
         public bool FirstFrameShown { get; set; }
     }
+
+    private MirrorProfile SelectedMirrorProfile =>
+        MirrorProfileCombo.SelectedItem as MirrorProfile ?? MirrorProfile.Default;
+
+    private WebcamProfile SelectedWebcamProfile =>
+        WebcamProfileCombo.SelectedItem as WebcamProfile ?? WebcamProfile.Default;
 
     public MainWindow()
     {
@@ -88,6 +99,12 @@ public partial class MainWindow : Window
 
         DeviceList.ItemsSource = _devices;
         VersionText.Text = $"v{AppInfo.Version}";
+        MirrorProfileCombo.ItemsSource = MirrorProfile.All;
+        MirrorProfileCombo.DisplayMemberPath = nameof(MirrorProfile.DisplayName);
+        MirrorProfileCombo.SelectedItem = MirrorProfile.Default;
+        WebcamProfileCombo.ItemsSource = WebcamProfile.All;
+        WebcamProfileCombo.DisplayMemberPath = nameof(WebcamProfile.DisplayName);
+        WebcamProfileCombo.SelectedItem = WebcamProfile.Default;
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _refreshTimer.Tick += async (_, _) => await RefreshAsync(rediscover: false, showBusy: false);
@@ -164,11 +181,13 @@ public partial class MainWindow : Window
         _mirrorStarting = true;
         UpdateMirrorButton();
         UpdateConnectedHint();
+        var profile = SelectedMirrorProfile;
         try
         {
-            var mirror = ScrcpyLauncher.Start(scrcpyPath, _adbClient.AdbPath, _sessionSerial);
+            var mirror = ScrcpyLauncher.Start(scrcpyPath, _adbClient.AdbPath, _sessionSerial, profile);
             _mirrorStarting = false;
             _mirror = mirror;
+            _mirrorProfileLabel = profile.Label;
             UpdateMirrorButton();
             UpdateConnectedHint();
             _ = MonitorMirrorAsync(mirror);
@@ -464,7 +483,7 @@ public partial class MainWindow : Window
         };
         if (_mirror is not null)
         {
-            parts.Add("投屏中");
+            parts.Add(string.IsNullOrEmpty(_mirrorProfileLabel) ? "投屏中" : $"投屏中（{_mirrorProfileLabel}）");
         }
         else if (_mirrorStarting)
         {
@@ -722,7 +741,6 @@ public partial class MainWindow : Window
         _webcamActive = true;
         _webcamFault = null;
         _webcamRotationTurns = 0;
-        _webcamInfoText = null;
         _webcamCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
         ShowPhotoMessage("正在启动手机摄像头页面…", PhotoNoticeKind.Info);
         UpdatePhotoButton();
@@ -732,10 +750,16 @@ public partial class MainWindow : Window
         var adb = _adbClient;
         var serial = _sessionSerial;
         var lens = LensCombo.SelectedIndex == 1 ? "front" : "back";
-        _webcamTask = RunWebcamAsync(adb, serial, lens, _webcamCts.Token);
+        var profile = SelectedWebcamProfile;
+        _webcamTask = RunWebcamAsync(adb, serial, lens, profile, _webcamCts.Token);
     }
 
-    private async Task RunWebcamAsync(AdbClient adb, string serial, string lens, CancellationToken cancellationToken)
+    private async Task RunWebcamAsync(
+        AdbClient adb,
+        string serial,
+        string lens,
+        WebcamProfile profile,
+        CancellationToken cancellationToken)
     {
         var client = new WebcamClient(adb);
         WebcamConnection? connection = null;
@@ -749,11 +773,12 @@ public partial class MainWindow : Window
             connection = await client.ConnectAsync(
                 serial,
                 lens,
+                profile,
                 progress => Dispatcher.InvokeAsync(() => ShowWebcamProgress(progress)),
                 cancellationToken).ConfigureAwait(false);
             var info = connection.Info;
-            _webcamInfoText = $"{info.Width}×{info.Height}@{info.Fps}";
-            var previewOperation = Dispatcher.InvokeAsync(() => CreateWebcamPreview(info));
+            var targetText = $"{info.Width}×{info.Height}@{info.Fps}";
+            var previewOperation = Dispatcher.InvokeAsync(() => CreateWebcamPreview(info, profile, targetText));
             previewSession = await previewOperation.Task.ConfigureAwait(false);
             var session = previewSession ?? throw new InvalidOperationException("预览会话创建失败。");
 
@@ -787,6 +812,10 @@ public partial class MainWindow : Window
                 }
             };
 
+            var rateMeter = new FrameRateMeter();
+            var streamWatch = Stopwatch.StartNew();
+            long receivedBytes = 0;
+            double lastStatsAt = 0;
             while (true)
             {
                 var packet = await connection.ReadPacketAsync(cancellationToken).ConfigureAwait(false);
@@ -798,9 +827,21 @@ public partial class MainWindow : Window
                 }
 
                 var value = packet.Value;
+                receivedBytes += value.Payload.Length;
                 if (!value.IsConfig)
                 {
                     Volatile.Write(ref _webcamRotationTurns, value.RotationTurns);
+                    var elapsed = streamWatch.Elapsed.TotalSeconds;
+                    var fps = rateMeter.Record(elapsed);
+                    if (fps > 0 && elapsed - lastStatsAt >= 1.0)
+                    {
+                        var mbps = receivedBytes * 8.0 / elapsed / 1_000_000.0;
+                        var turns = value.RotationTurns;
+                        lastStatsAt = elapsed;
+                        _ = Dispatcher.BeginInvoke(
+                            DispatcherPriority.Normal,
+                            () => ShowWebcamRunningBanner(session, profile, targetText, fps, mbps, turns));
+                    }
                 }
 
                 await decoder.WritePacketAsync(value.Payload, cancellationToken).ConfigureAwait(false);
@@ -898,7 +939,7 @@ public partial class MainWindow : Window
         ShowPhotoMessage(text, PhotoNoticeKind.Info);
     }
 
-    private WebcamPreviewSession CreateWebcamPreview(WebcamInfo info)
+    private WebcamPreviewSession CreateWebcamPreview(WebcamInfo info, WebcamProfile profile, string targetText)
     {
         _previewSession?.Pipeline.Close();
         var bitmap = new WriteableBitmap(
@@ -912,9 +953,17 @@ public partial class MainWindow : Window
         WebcamPanel.Visibility = Visibility.Visible;
         WebcamPreviewSession? session = null;
         var pipeline = new LatestFramePreview(_ => SchedulePreviewFrame(session!));
-        session = new WebcamPreviewSession { Pipeline = pipeline, Bitmap = bitmap };
+        session = new WebcamPreviewSession
+        {
+            Pipeline = pipeline,
+            Bitmap = bitmap,
+            Profile = profile,
+            TargetText = targetText,
+        };
         _previewSession = session;
-        ShowPhotoMessage($"摄像头通道已建立（{info.Width}×{info.Height}@{info.Fps}），等待首帧…", PhotoNoticeKind.Info);
+        ShowPhotoMessage(
+            $"摄像头通道已建立（{profile.Label} · 采集目标 {targetText}），等待首帧…",
+            PhotoNoticeKind.Info);
         return session;
     }
 
@@ -975,14 +1024,32 @@ public partial class MainWindow : Window
         if (!session.FirstFrameShown)
         {
             session.FirstFrameShown = true;
-            var turns = ((info.RotationTurns % 4) + 4) % 4;
-            var vcNote = _vcHost?.IsRunning == true
-                ? "，虚拟摄像头已开启"
-                : string.IsNullOrEmpty(_vcError) ? string.Empty : $"，虚拟摄像头不可用（{_vcError}）";
-            ShowPhotoMessage(
-                $"摄像头运行中（{_webcamInfoText}，首帧已解码，旋转 {turns * 90}°{vcNote}）",
-                PhotoNoticeKind.Success);
+            ShowWebcamRunningBanner(session, session.Profile, session.TargetText, 0, 0, info.RotationTurns);
         }
+    }
+
+    /// <summary>运行中横幅：区分采集目标、实测到帧与码率、固定虚拟输出规格。</summary>
+    private void ShowWebcamRunningBanner(
+        WebcamPreviewSession session,
+        WebcamProfile profile,
+        string targetText,
+        double fps,
+        double mbps,
+        int rotationTurns)
+    {
+        if (!ReferenceEquals(_previewSession, session) || !_webcamActive)
+        {
+            return;
+        }
+
+        var turns = ((rotationTurns % 4) + 4) % 4;
+        var vcNote = _vcHost?.IsRunning == true
+            ? " · 虚拟摄像头已开启"
+            : string.IsNullOrEmpty(_vcError) ? string.Empty : $" · 虚拟摄像头不可用（{_vcError}）";
+        var stats = fps > 0 ? $"实测 {fps:F1} fps / {mbps:F1} Mbps" : "实测统计中";
+        ShowPhotoMessage(
+            $"摄像头运行中 · {profile.Label} · 采集目标 {targetText} · {stats} · 输出 1280×720@30 · 旋转 {turns * 90}°{vcNote}",
+            PhotoNoticeKind.Success);
     }
 
     /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
@@ -1080,6 +1147,7 @@ public partial class MainWindow : Window
             }
 
             _mirror = null;
+            _mirrorProfileLabel = null;
             mirror.Dispose();
             if (exitCode != 0)
             {
@@ -1102,6 +1170,7 @@ public partial class MainWindow : Window
             mirror = _mirror;
             _mirror = null;
             _mirrorStarting = false;
+            _mirrorProfileLabel = null;
         });
 
         if (mirror is not null)
