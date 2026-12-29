@@ -136,8 +136,7 @@ public class PeerConnectionKickTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ConnectAsync(Serial, "front", cancellationToken: cts.Token));
 
-        await mock.PeerEofObserved.Task.WaitAsync(TimeSpan.FromSeconds(2.5));
-        Assert.True(mock.PeerEofObserved.Task.Result);
+        Assert.True(await mock.PeerEofObserved.Task.WaitAsync(TimeSpan.FromSeconds(2.5)));
         Assert.Equal(1, mock.AcceptCount);
         Assert.Single(adb.ForwardSpecs);
         Assert.Contains("droidbridge.webcam.v1.", adb.ForwardSpecs[0]);
@@ -157,8 +156,7 @@ public class PeerConnectionKickTests
         using var cts = new CancellationTokenSource(150);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.CaptureAsync(Serial, (_, _) => Task.CompletedTask, null, cts.Token));
 
-        await mock.PeerEofObserved.Task.WaitAsync(TimeSpan.FromSeconds(2.5));
-        Assert.True(mock.PeerEofObserved.Task.Result);
+        Assert.True(await mock.PeerEofObserved.Task.WaitAsync(TimeSpan.FromSeconds(2.5)));
         Assert.Equal(1, mock.AcceptCount);
         Assert.Single(adb.ForwardSpecs);
         Assert.Contains("droidbridge.photo.v1.", adb.ForwardSpecs[0]);

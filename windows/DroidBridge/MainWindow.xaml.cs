@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using DroidBridge.Core;
 using DroidBridge.Media;
+using PhotoNoticeKind = DroidBridge.Core.FeatureNoticePhase;
 
 namespace DroidBridge.App;
 
@@ -18,13 +19,6 @@ public partial class MainWindow : Window
         Idle,
         Connecting,
         Connected,
-    }
-
-    private enum PhotoNoticeKind
-    {
-        Info,
-        Success,
-        Error,
     }
 
     private static readonly Brush HintNormal = HexBrush("#8A94A6");
@@ -54,6 +48,8 @@ public partial class MainWindow : Window
     private string? _mirrorError;
     private ScrcpyProcess? _mirror;
     private bool _mirrorStarting;
+    private bool _mirrorClosing;
+    private bool _updatingFeatureUi;
     private object? _mirrorSessionToken;
     private string? _mirrorProfileLabel;
     private string? _sessionTitle;
@@ -157,15 +153,50 @@ public partial class MainWindow : Window
         }
     }
 
-    private void MirrorButton_Click(object sender, RoutedEventArgs e)
+    private async void MirrorButton_Click(object sender, RoutedEventArgs e)
     {
         if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null || _sessionToken is null)
         {
             return;
         }
 
-        if (_mirror is not null || _mirrorStarting)
+        if (_mirrorClosing || _mirrorStarting)
         {
+            return;
+        }
+
+        if (_mirror is not null)
+        {
+            var activeSessionToken = _sessionToken;
+            _mirrorClosing = true;
+            UpdateMirrorButton();
+            UpdateConnectedHint();
+            try
+            {
+                await CloseMirrorAsync(activeSessionToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    _mirrorError = $"关闭投屏异常：{ex.Message}";
+                    RefreshErrorBanner();
+                });
+            }
+            finally
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    _mirrorClosing = false;
+                    UpdateMirrorButton();
+                    RefreshFeatureUi();
+                    if (_phase == SessionPhase.Connected)
+                    {
+                        UpdateConnectedHint();
+                    }
+                });
+            }
+
             return;
         }
 
@@ -174,6 +205,7 @@ public partial class MainWindow : Window
         {
             _mirrorError = "未找到 scrcpy.exe。请使用 scrcpy 官方发行包，将 scrcpy.exe 放到本程序目录或设置环境变量 DROIDBRIDGE_SCRCPY。";
             RefreshErrorBanner();
+            UpdateMirrorButton();
             return;
         }
 
@@ -203,6 +235,16 @@ public partial class MainWindow : Window
             UpdateMirrorButton();
             UpdateConnectedHint();
         }
+    }
+
+    private void ProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded)
+        {
+            return;
+        }
+
+        RefreshFeatureUi();
     }
 
     private void DeviceList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -278,6 +320,7 @@ public partial class MainWindow : Window
         _lastHeartbeatId = 0;
         _lastHeartbeatAt = default;
         _mirrorError = null;
+        _mirrorClosing = false;
         ShowPhotoMessage(null, PhotoNoticeKind.Info);
         RefreshErrorBanner();
         _phase = SessionPhase.Connecting;
@@ -463,6 +506,7 @@ public partial class MainWindow : Window
             _lastHeartbeatId = 0;
             _lastHeartbeatAt = default;
             _mirrorStarting = false;
+            _mirrorClosing = false;
             _mirrorSessionToken = null;
             _lensChangeVersion++;
             _abortReason = null;
@@ -478,6 +522,7 @@ public partial class MainWindow : Window
             UpdatePhotoButton();
             UpdateCameraButton();
             UpdateHandshakeState();
+            RefreshFeatureUi();
         });
     }
 
@@ -553,7 +598,7 @@ public partial class MainWindow : Window
         {
             _lensChangeVersion++;
             active.RequestCancel(CameraCancelReason.User);
-            ShowPhotoMessage("正在取消拍照…", PhotoNoticeKind.Info);
+            ShowPhotoMessage("正在取消拍照并释放相机资源…", PhotoNoticeKind.Cancelled);
             RefreshFeatureButtonsAndHint();
             return;
         }
@@ -578,7 +623,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ShowPhotoMessage("正在启动手机拍照页面…", PhotoNoticeKind.Info);
+        ShowPhotoMessage("正在启动手机拍照页面…", PhotoNoticeKind.Preparing);
         RefreshFeatureButtonsAndHint();
 
         var adb = _adbClient;
@@ -620,7 +665,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             endMessage = "已取消拍照";
-            endKind = PhotoNoticeKind.Info;
+            endKind = PhotoNoticeKind.Cancelled;
         }
         catch (Exception ex)
         {
@@ -664,8 +709,7 @@ public partial class MainWindow : Window
 
     private void RefreshFeatureButtonsAndHint()
     {
-        UpdatePhotoButton();
-        UpdateCameraButton();
+        RefreshFeatureUi();
         if (_phase == SessionPhase.Connected)
         {
             UpdateConnectedHint();
@@ -684,7 +728,7 @@ public partial class MainWindow : Window
             PhotoProgress.WritingReceipt => "正在发送回执…",
             _ => "拍照中…",
         };
-        ShowPhotoMessage(text, PhotoNoticeKind.Info);
+        ShowPhotoMessage(text, PhotoNoticeKind.Preparing);
     }
 
     private void ShowPhotoMessage(string? message, PhotoNoticeKind kind)
@@ -696,50 +740,23 @@ public partial class MainWindow : Window
             return;
         }
 
+        var palette = NoticePalette.For(kind);
         PhotoBannerText.Text = message;
-        switch (kind)
-        {
-            case PhotoNoticeKind.Success:
-                PhotoBanner.Background = HexBrush("#ECFDF3");
-                PhotoBanner.BorderBrush = HexBrush("#BBF7D0");
-                PhotoBannerText.Foreground = HexBrush("#166534");
-                break;
-            case PhotoNoticeKind.Error:
-                PhotoBanner.Background = HexBrush("#FEF2F2");
-                PhotoBanner.BorderBrush = HexBrush("#FECACA");
-                PhotoBannerText.Foreground = HexBrush("#B91C1C");
-                break;
-            default:
-                PhotoBanner.Background = HexBrush("#EFF6FF");
-                PhotoBanner.BorderBrush = HexBrush("#BFDBFE");
-                PhotoBannerText.Foreground = HexBrush("#1D4ED8");
-                break;
-        }
-
+        PhotoBanner.Background = HexBrush(palette.BackgroundHex);
+        PhotoBanner.BorderBrush = HexBrush(palette.BorderHex);
+        PhotoBannerText.Foreground = HexBrush(palette.ForegroundHex);
+        ApplyBadgeStyle(NoticePhaseBadge, NoticePhaseText, palette);
         PhotoBanner.Visibility = Visibility.Visible;
     }
 
-    private void UpdatePhotoButton()
+    private static void ApplyBadgeStyle(Border badge, TextBlock text, NoticePalette palette, string? badgeOverride = null)
     {
-        if (_phase != SessionPhase.Connected)
-        {
-            PhotoButton.Content = "拍照";
-            PhotoButton.IsEnabled = false;
-            return;
-        }
-
-        var active = _cameraCoordinator.ActiveHandle;
-        if (active is not null && active.Kind == CameraOperationKind.Photo)
-        {
-            PhotoButton.Content = active.CancelRequested ? "正在取消…" : "取消拍照";
-            PhotoButton.IsEnabled = !active.CancelRequested;
-            return;
-        }
-
-        // 摄像头占用或清理期间禁用拍照，直到资源完全释放
-        PhotoButton.Content = "拍照";
-        PhotoButton.IsEnabled = active is null;
+        badge.Background = HexBrush(palette.BadgeBackgroundHex);
+        text.Foreground = HexBrush(palette.ForegroundHex);
+        text.Text = badgeOverride ?? palette.BadgeText;
     }
+
+    private void UpdatePhotoButton() => RefreshFeatureUi();
 
     private void CameraButton_Click(object sender, RoutedEventArgs e)
     {
@@ -754,7 +771,7 @@ public partial class MainWindow : Window
             // 用户主动停止使未完成的镜头切换重启失效
             _lensChangeVersion++;
             active.RequestCancel(CameraCancelReason.User);
-            ShowPhotoMessage("正在停止摄像头…", PhotoNoticeKind.Info);
+            ShowPhotoMessage("正在停止摄像头并释放虚拟摄像头资源…", PhotoNoticeKind.Cancelled);
             RefreshFeatureButtonsAndHint();
             return;
         }
@@ -778,7 +795,7 @@ public partial class MainWindow : Window
         var sessionToken = handle.SessionToken;
         var version = ++_lensChangeVersion;
         handle.RequestCancel(CameraCancelReason.LensSwitch);
-        ShowPhotoMessage("正在切换镜头并等待旧会话释放…", PhotoNoticeKind.Info);
+        ShowPhotoMessage("正在切换镜头并等待旧会话释放…", PhotoNoticeKind.Preparing);
         RefreshFeatureButtonsAndHint();
 
         try
@@ -822,7 +839,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ShowPhotoMessage("正在启动手机摄像头页面…", PhotoNoticeKind.Info);
+        ShowPhotoMessage("正在启动手机摄像头页面…", PhotoNoticeKind.Preparing);
         RefreshFeatureButtonsAndHint();
 
         var adb = _adbClient;
@@ -926,8 +943,8 @@ public partial class MainWindow : Window
                 var packet = await connection.ReadPacketAsync(cancellationToken).ConfigureAwait(false);
                 if (packet is null)
                 {
-                    endMessage = "手机端已关闭摄像头";
-                    endKind = PhotoNoticeKind.Info;
+                    endMessage = "已停止：手机端已关闭摄像头";
+                    endKind = PhotoNoticeKind.Cancelled;
                     break;
                 }
 
@@ -963,18 +980,18 @@ public partial class MainWindow : Window
             var fault = sessionFault(previewSession);
             if (fault is not null)
             {
-                endMessage = $"摄像头错误：{fault}";
+                endMessage = $"摄像头失败：{fault}";
                 endKind = PhotoNoticeKind.Error;
             }
             else
             {
-                endMessage = "摄像头已停止";
-                endKind = PhotoNoticeKind.Info;
+                endMessage = handle.CancelReason == CameraCancelReason.LensSwitch ? "旧镜头会话已停止" : "已取消并停止摄像头";
+                endKind = PhotoNoticeKind.Cancelled;
             }
         }
         catch (Exception ex)
         {
-            endMessage = $"摄像头错误：{ex.Message}";
+            endMessage = $"摄像头失败：{ex.Message}";
             endKind = PhotoNoticeKind.Error;
         }
         finally
@@ -1039,7 +1056,7 @@ public partial class MainWindow : Window
             WebcamProgress.Streaming => "已收到视频规格，正在等待首帧…",
             _ => "摄像头启动中…",
         };
-        ShowPhotoMessage(text, PhotoNoticeKind.Info);
+        ShowPhotoMessage(text, PhotoNoticeKind.Preparing);
     }
 
     private WebcamPreviewSession? CreateWebcamPreview(
@@ -1076,7 +1093,7 @@ public partial class MainWindow : Window
         _previewSession = session;
         ShowPhotoMessage(
             $"摄像头通道已建立（{profile.Label} · 采集目标 {targetText}），等待首帧…",
-            PhotoNoticeKind.Info);
+            PhotoNoticeKind.Preparing);
         return session;
     }
 
@@ -1155,7 +1172,7 @@ public partial class MainWindow : Window
         var stats = fps > 0 ? $"实测 {fps:F1} fps / {mbps:F1} Mbps" : "实测统计中";
         ShowPhotoMessage(
             $"摄像头运行中 · {profile.Label} · 采集目标 {targetText} · {stats} · 输出 1280×720@30 · 旋转 {turns * 90}°{vcNote}",
-            PhotoNoticeKind.Success);
+            PhotoNoticeKind.Running);
     }
 
     /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
@@ -1192,59 +1209,159 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateCameraButton()
+    private void UpdateCameraButton() => RefreshFeatureUi();
+
+    private void UpdateMirrorButton() => RefreshFeatureUi();
+
+    private void RefreshFeatureUi()
     {
-        if (_phase != SessionPhase.Connected)
+        if (_updatingFeatureUi)
         {
-            CameraButton.Content = "摄像头";
-            CameraButton.IsEnabled = false;
-            LensCombo.IsEnabled = false;
             return;
         }
 
-        var active = _cameraCoordinator.ActiveHandle;
-        if (active is not null && active.Kind == CameraOperationKind.Webcam)
+        _updatingFeatureUi = true;
+        try
         {
-            // 切换等待期间仍允许继续切换镜头，由版本号合并为最后一次选择
-            LensCombo.IsEnabled = true;
-            if (active.CancelRequested)
+            var active = _cameraCoordinator.ActiveHandle;
+            var photoActive = active?.Kind == CameraOperationKind.Photo;
+            var webcamActive = active?.Kind == CameraOperationKind.Webcam;
+            var selected = SelectedDevice();
+            var mirrorState = _mirrorClosing
+                ? MirrorRunState.Closing
+                : _mirrorStarting ? MirrorRunState.Starting : _mirror is not null ? MirrorRunState.Running : MirrorRunState.Off;
+
+            var gate = FeatureGate.Evaluate(new FeatureGateInput(
+                _phase switch
+                {
+                    SessionPhase.Connected => FeatureConnectionPhase.Connected,
+                    SessionPhase.Connecting => FeatureConnectionPhase.Connecting,
+                    _ => FeatureConnectionPhase.Idle,
+                },
+                selected is not null,
+                selected?.IsAuthorized == true || _devices.Any(d => d.IsAuthorized),
+                photoActive,
+                photoActive && active!.CancelRequested,
+                webcamActive,
+                webcamActive && active!.CancelRequested,
+                webcamActive && active!.CancelReason == CameraCancelReason.LensSwitch,
+                mirrorState));
+
+            ApplyButtonState(MirrorButton, gate.Mirror);
+            ApplyButtonState(PhotoButton, gate.Photo);
+            ApplyButtonState(CameraButton, gate.Camera);
+            LensCombo.IsEnabled = gate.Lens.Enabled;
+            LensCombo.ToolTip = gate.Lens.ToolTip;
+
+            if (gate.MutualExclusionBannerText is { Length: > 0 } mutexText)
             {
-                CameraButton.Content = active.CancelReason == CameraCancelReason.LensSwitch ? "正在切换…" : "正在停止…";
-                CameraButton.IsEnabled = false;
+                FeatureReasonText.Text = mutexText + "（投屏不受影响，可与当前任务并行）";
+                FeatureReasonBanner.Visibility = Visibility.Visible;
             }
             else
             {
-                CameraButton.Content = "停止摄像头";
-                CameraButton.IsEnabled = true;
+                FeatureReasonBanner.Visibility = Visibility.Collapsed;
+                FeatureReasonText.Text = string.Empty;
             }
 
-            return;
-        }
+            MirrorOptionNote.Text = FeatureGate.MirrorOptionSummary(SelectedMirrorProfile);
+            WebcamOptionNote.Text = FeatureGate.WebcamOptionSummary(SelectedWebcamProfile) + " · 虚拟输出固定 1280×720@30";
 
-        // 拍照进行中或释放中：摄像头与镜头切换均禁用
-        LensCombo.IsEnabled = active is null;
-        CameraButton.Content = "摄像头";
-        CameraButton.IsEnabled = active is null;
+            // 卡片阶段徽章与状态摘要
+            if (mirrorState == MirrorRunState.Running)
+            {
+                SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Running, "运行中");
+                MirrorCardStatus.Text = $"投屏运行中 · {_mirrorProfileLabel} 档位 · 可停止或并行使用相机功能";
+            }
+            else if (mirrorState is MirrorRunState.Starting or MirrorRunState.Closing)
+            {
+                SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Preparing, mirrorState == MirrorRunState.Starting ? "准备" : "关闭中");
+                MirrorCardStatus.Text = mirrorState == MirrorRunState.Starting ? "正在启动 scrcpy 投屏窗口…" : "正在关闭投屏窗口并清理…";
+            }
+            else if (!string.IsNullOrEmpty(_mirrorError))
+            {
+                SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Error, "失败");
+                MirrorCardStatus.Text = "投屏未在运行 · 失败原因见下方错误提示";
+            }
+            else
+            {
+                SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Info, "未开启");
+                MirrorCardStatus.Text = $"未开启 · 档位「{SelectedMirrorProfile.Label}」将在开启时生效";
+            }
+
+            if (photoActive)
+            {
+                var cancelling = active!.CancelRequested;
+                SetCardBadge(PhotoPhaseBadge, PhotoPhaseText, cancelling ? FeatureNoticePhase.Cancelled : FeatureNoticePhase.Preparing, cancelling ? "取消中" : "进行中");
+                PhotoCardStatus.Text = cancelling ? "正在取消并释放照片通道…" : "拍照请求进行中（手机操作或点此按钮取消）";
+            }
+            else
+            {
+                SetCardBadge(PhotoPhaseBadge, PhotoPhaseText, FeatureNoticePhase.Info, "空闲");
+                PhotoCardStatus.Text = webcamActive ? "被摄像头互斥占用 · 原因见上方提示" : "就绪 · 点击后请在手机上按快门";
+            }
+
+            if (webcamActive)
+            {
+                if (active!.CancelRequested)
+                {
+                    var switching = active.CancelReason == CameraCancelReason.LensSwitch;
+                    SetCardBadge(CameraPhaseBadge, CameraPhaseText, switching ? FeatureNoticePhase.Preparing : FeatureNoticePhase.Cancelled, switching ? "切换中" : "停止中");
+                    CameraCardStatus.Text = switching ? "正在等待旧镜头释放并准备新镜头…" : "正在停止解码与虚拟摄像头…";
+                }
+                else if (_previewSession?.FirstFrameShown == true)
+                {
+                    SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Running, "运行中");
+                    var lensLabel = LensCombo.SelectedIndex == 1 ? "前置镜头" : "后置镜头";
+                    CameraCardStatus.Text = $"{lensLabel} · {_previewSession.Profile.Label} 档位 · 虚拟摄像头推流中";
+                }
+                else
+                {
+                    SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Preparing, "准备");
+                    CameraCardStatus.Text = "摄像头通道建立中或等待手机开启…";
+                }
+            }
+            else
+            {
+                SetCardBadge(CameraPhaseBadge, CameraPhaseText, FeatureNoticePhase.Info, "未开启");
+                CameraCardStatus.Text = photoActive ? "被拍照互斥占用 · 原因见上方提示" : $"就绪 · 当前预选：{(LensCombo.SelectedIndex == 1 ? "前置" : "后置")}镜头";
+            }
+
+            var running = new List<string>();
+            if (mirrorState == MirrorRunState.Running)
+            {
+                running.Add("投屏");
+            }
+            if (webcamActive)
+            {
+                running.Add("摄像头");
+            }
+            if (photoActive)
+            {
+                running.Add("拍照");
+            }
+
+            ActiveFeaturesText.Text = running.Count > 0
+                ? $"当前活动功能：{string.Join(" + ", running)}（并行项互不中断）"
+                : "当前活动功能：无";
+        }
+        finally
+        {
+            _updatingFeatureUi = false;
+        }
     }
 
-    private void UpdateMirrorButton()
+    private static void ApplyButtonState(Button button, FeatureButtonState state)
     {
-        if (_phase != SessionPhase.Connected)
-        {
-            MirrorButton.Content = "投屏";
-            MirrorButton.IsEnabled = false;
-            return;
-        }
+        button.Content = state.Content;
+        button.IsEnabled = state.Enabled;
+        button.ToolTip = state.ToolTip;
+        ToolTipService.SetShowOnDisabled(button, true);
+    }
 
-        if (_mirror is not null || _mirrorStarting)
-        {
-            MirrorButton.Content = "投屏中…";
-            MirrorButton.IsEnabled = false;
-            return;
-        }
-
-        MirrorButton.Content = "投屏";
-        MirrorButton.IsEnabled = true;
+    private static void SetCardBadge(Border badge, TextBlock text, FeatureNoticePhase phase, string label)
+    {
+        ApplyBadgeStyle(badge, text, NoticePalette.For(phase), label);
     }
 
     private async Task MonitorMirrorAsync(ScrcpyProcess mirror)
@@ -1259,6 +1376,7 @@ public partial class MainWindow : Window
             }
 
             _mirror = null;
+            _mirrorClosing = false;
             _mirrorSessionToken = null;
             _mirrorProfileLabel = null;
             mirror.Dispose();
@@ -1399,6 +1517,14 @@ public partial class MainWindow : Window
         {
             _updatingDevices = false;
         }
+
+        DeviceCountText.Text = $"（{_devices.Count} 台）";
+        if (_phase == SessionPhase.Idle)
+        {
+            UpdateSessionStatusCard();
+        }
+
+        RefreshFeatureUi();
     }
 
     private void RestoreSelection()
@@ -1571,6 +1697,46 @@ public partial class MainWindow : Window
     {
         HandshakeHint.Text = text;
         HandshakeHint.Foreground = brush;
+        HandshakeHint.ToolTip = text;
+        UpdateSessionStatusCard(brush);
+    }
+
+    private void UpdateSessionStatusCard(Brush? brush = null)
+    {
+        if (SessionPhaseTitle is null)
+        {
+            return;
+        }
+
+        brush ??= ReferenceEquals(_sessionStatusBrush, HintError) ? HintError : HintNormal;
+        if (_phase == SessionPhase.Connected)
+        {
+            SessionStatusDot.Fill = HintSuccess;
+            SessionPhaseTitle.Text = "已连接 · 控制通道在线";
+            SessionDeviceText.Text = $"当前设备：{_sessionTitle} · 手机应用 v{_sessionWelcomeApp}";
+            SessionHeartbeatText.Text = _lastHeartbeatId > 0 ? $"心跳 #{_lastHeartbeatId} · {_lastHeartbeatAt:HH:mm:ss}" : "等待首次心跳";
+            HandshakeButton.Style = (Style)FindResource("SecondaryButtonStyle");
+        }
+        else if (_phase == SessionPhase.Connecting)
+        {
+            SessionStatusDot.Fill = HexBrush("#2F6FED");
+            SessionPhaseTitle.Text = "正在建立连接…";
+            SessionDeviceText.Text = $"目标设备：{_sessionTitle}";
+            SessionHeartbeatText.Text = "握手中";
+            HandshakeButton.Style = (Style)FindResource("PrimaryButtonStyle");
+        }
+        else
+        {
+            var isError = ReferenceEquals(brush, HintError);
+            SessionStatusDot.Fill = isError ? HintError : HexBrush("#94A3B8");
+            SessionPhaseTitle.Text = isError ? "连接已结束（异常/失败）" : "未连接设备";
+            var selected = SelectedDevice();
+            SessionDeviceText.Text = selected is null
+                ? "未选中设备：请用 USB 连接手机并在下方选择已授权设备"
+                : $"已选设备：{selected.Title}（{(selected.IsAuthorized ? "已授权" : "未授权")}）";
+            SessionHeartbeatText.Text = "心跳：—";
+            HandshakeButton.Style = (Style)FindResource("PrimaryButtonStyle");
+        }
     }
 
     private static string DescribeException(Exception exception)
