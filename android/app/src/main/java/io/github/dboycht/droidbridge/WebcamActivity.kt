@@ -38,6 +38,7 @@ class WebcamActivity : ComponentActivity() {
     private var preview: Preview? = null
     private var bound = false
     private var front = false
+    private lateinit var profile: WebcamProfile
     private var stopped = false
     private var encoding = false
     @Volatile private var degrees = 0
@@ -65,7 +66,7 @@ class WebcamActivity : ComponentActivity() {
                 stream?.accept {
                     if (!stopped) {
                         deadline(120000)
-                        hint.text = "开启后将通过 USB 向 Windows 发送实时画面，不传输声音。"
+                        hint.text = "${profile.label} · 目标 ${profile.width}×${profile.height} · ${profile.fps} fps\n开启后通过 USB 发送画面，不传输声音。"
                         start.isEnabled = true
                     }
                 }
@@ -87,6 +88,7 @@ class WebcamActivity : ComponentActivity() {
             return
         }
         front = lens == "front"
+        profile = WebcamProfile.parse(intent.getStringExtra("profile"))
         val gap = (24 * resources.displayMetrics.density).toInt()
         hint = TextView(this).apply {
             text = "正在连接 Windows…"
@@ -140,11 +142,11 @@ class WebcamActivity : ComponentActivity() {
                 val selector = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
                 val sizes = ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
-                    .setResolutionStrategy(ResolutionStrategy(Size(1920, 1080),
+                    .setResolutionStrategy(ResolutionStrategy(Size(profile.width, profile.height),
                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER))
                     .build()
                 val output = Preview.Builder().setResolutionSelector(sizes)
-                    .setTargetFrameRate(Range(30, 30)).build()
+                    .setTargetFrameRate(Range(profile.fps, profile.fps)).build()
                 preview = output
                 output.setSurfaceProvider(mainExecutor) { request ->
                     if (stopped || encoding) {
@@ -153,11 +155,13 @@ class WebcamActivity : ComponentActivity() {
                         return@setSurfaceProvider
                     }
                     encoding = true
-                    stream?.encode(request, { degrees }) {
+                    stream?.encode(request, profile, { degrees }) {
                         if (!stopped) {
                             handler.removeCallbacks(timeout)
                             start.visibility = Button.GONE
-                            hint.text = "正在向 Windows 发送画面 · ${request.resolution}\n离开此页面将停止传输"
+                            val size = request.resolution
+                            val rate = profile.bitrate(size.width, size.height) / 1_000_000
+                            hint.text = "正在发送 · ${profile.label} · $size\n目标 ${profile.fps} fps · $rate Mbps\n离开此页面将停止传输"
                         }
                     }
                 }

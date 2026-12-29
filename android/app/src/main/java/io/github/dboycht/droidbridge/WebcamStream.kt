@@ -60,7 +60,8 @@ internal class WebcamStream(
         }
     }
 
-    fun encode(request: SurfaceRequest, rotation: () -> Int, onFirstFrame: () -> Unit) {
+    fun encode(request: SurfaceRequest, profile: WebcamProfile,
+               rotation: () -> Int, onFirstFrame: () -> Unit) {
         thread(name = "webcam-avc") {
             var codec: MediaCodec? = null
             var surface: Surface? = null
@@ -71,8 +72,12 @@ internal class WebcamStream(
                 val format = MediaFormat.createVideoFormat("video/avc", size.width, size.height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT,
                         MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    setInteger(MediaFormat.KEY_BIT_RATE, if (size.width >= 1920) 8000000 else 4000000)
-                    setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    setInteger(MediaFormat.KEY_BIT_RATE, profile.bitrate(size.width, size.height))
+                    setInteger(MediaFormat.KEY_FRAME_RATE, profile.fps)
+                    // Limit raw input when the camera cannot supply a fixed 15 fps range.
+                    if (profile == WebcamProfile.ECONOMY) {
+                        setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, profile.fps.toFloat())
+                    }
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 }
@@ -89,7 +94,7 @@ internal class WebcamStream(
                 supplied = true
                 val out = socket.outputStream
                 streaming = true
-                out.write("H264 ${size.width} ${size.height} 30\n".toByteArray())
+                out.write(profile.header(size.width, size.height).toByteArray())
                 drain(encoder, out, rotation, onFirstFrame)
             } catch (_: Exception) {
                 if (!closed) main.execute { ended("摄像头编码或传输失败") }
