@@ -24,20 +24,20 @@ public partial class MainWindow : Window
         VersionText.Text = $"v{AppInfo.Version}";
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        _refreshTimer.Tick += async (_, _) => await RefreshAsync(rediscover: false);
+        _refreshTimer.Tick += async (_, _) => await RefreshAsync(rediscover: false, showBusy: false);
 
         Loaded += async (_, _) =>
         {
             _refreshTimer.Start();
-            await RefreshAsync(rediscover: true);
+            await RefreshAsync(rediscover: true, showBusy: false);
         };
-        Activated += async (_, _) => await RefreshAsync(rediscover: false);
+        Activated += async (_, _) => await RefreshAsync(rediscover: false, showBusy: false);
         Closed += (_, _) => _refreshTimer.Stop();
     }
 
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        await RefreshAsync(rediscover: true);
+        await RefreshAsync(rediscover: true, showBusy: true);
     }
 
     private void AboutButton_Click(object sender, RoutedEventArgs e)
@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         new AboutWindow { Owner = this }.ShowDialog();
     }
 
-    private async Task RefreshAsync(bool rediscover)
+    private async Task RefreshAsync(bool rediscover, bool showBusy)
     {
         if (_refreshing)
         {
@@ -53,7 +53,11 @@ public partial class MainWindow : Window
         }
 
         _refreshing = true;
-        SetRefreshingUi(true);
+        if (showBusy)
+        {
+            SetRefreshingUi(true);
+        }
+
         try
         {
             if (rediscover)
@@ -115,7 +119,10 @@ public partial class MainWindow : Window
         finally
         {
             _refreshing = false;
-            SetRefreshingUi(false);
+            if (showBusy)
+            {
+                SetRefreshingUi(false);
+            }
         }
     }
 
