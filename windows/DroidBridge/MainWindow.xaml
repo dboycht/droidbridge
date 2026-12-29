@@ -1,12 +1,13 @@
 <Window x:Class="DroidBridge.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="DroidBridge" Width="796" Height="598" MinWidth="660" MinHeight="450"
+        xmlns:app="clr-namespace:DroidBridge.App"
+        Title="DroidBridge" Width="992" Height="586" MinWidth="764" MinHeight="442"
         WindowStartupLocation="CenterScreen" Style="{StaticResource DesktopWindow}">
     <Window.Resources>
         <Style x:Key="FeatureRow" TargetType="Border">
-            <Setter Property="MinHeight" Value="88"/>
-            <Setter Property="Padding" Value="16,10"/>
+            <Setter Property="MinHeight" Value="98"/>
+            <Setter Property="Padding" Value="14,10"/>
             <Setter Property="BorderBrush" Value="#E0E6EE"/>
             <Setter Property="BorderThickness" Value="0,1,0,0"/>
         </Style>
@@ -28,20 +29,19 @@
         </Style>
     </Window.Resources>
 
-    <DockPanel Margin="21,0,21,16">
-        <DockPanel DockPanel.Dock="Top" Height="74">
-            <Image Source="App.ico" Width="36" Height="36" Margin="0,0,10,0"/>
+    <DockPanel Margin="18,0,18,14">
+        <DockPanel DockPanel.Dock="Top" Height="64">
+            <Image Source="{x:Static app:AppInfo.HeaderLogo}" RenderOptions.BitmapScalingMode="HighQuality"
+                   SnapsToDevicePixels="True" Width="40" Height="40" Margin="0,0,10,0"/>
             <Button DockPanel.Dock="Right" x:Name="AboutButton" VerticalAlignment="Center"
                     Content="关于" Click="AboutButton_Click"/>
             <TextBlock Text="DroidBridge" Style="{StaticResource Heading}"/>
         </DockPanel>
 
-        <Border DockPanel.Dock="Bottom" MinHeight="48" Margin="0,16,0,0"
+        <Border DockPanel.Dock="Bottom" MinHeight="42" Margin="0,12,0,0"
                 Background="{StaticResource Status}" Padding="13,9">
             <Border.ToolTip>
                 <StackPanel MaxWidth="500">
-                    <TextBlock x:Name="SessionDeviceText" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="SessionHeartbeatText"/>
                     <TextBlock x:Name="FooterAdbText" TextWrapping="Wrap"/>
                     <TextBlock x:Name="FooterRefreshText"/>
                 </StackPanel>
@@ -57,60 +57,109 @@
             </DockPanel>
         </Border>
 
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
-                <StackPanel Background="White">
-                    <DockPanel Margin="14,12">
-                        <TextBlock VerticalAlignment="Center" Text="USB 设备" Margin="0,0,10,0"/>
-                        <Button x:Name="HandshakeButton" DockPanel.Dock="Right" Margin="10,0,0,0"
-                                Style="{StaticResource PrimaryButtonStyle}" Content="连接设备"
-                                MinWidth="88" IsEnabled="False" Click="HandshakeButton_Click"/>
-                        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="刷新" Click="RefreshButton_Click"/>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="14,0" VerticalAlignment="Center">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="30*" MinWidth="226" MaxWidth="350"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="70*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="14">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="USB 设备"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <Ellipse x:Name="SessionStatusDot" Width="8" Height="8" Fill="#94A3B8" Margin="0,0,7,0"/>
-                            <TextBlock x:Name="SessionPhaseTitle" Text="未连接"/>
+                            <TextBlock x:Name="SessionPhaseTitle" VerticalAlignment="Center" Text="未连接"/>
                         </StackPanel>
-                        <Grid>
-                            <ComboBox x:Name="DeviceList" AutomationProperties.Name="USB 设备"
-                                      TextSearch.TextPath="Title" SelectionChanged="DeviceList_SelectionChanged"
-                                      ToolTip="{Binding SelectedItem.DetailLine, RelativeSource={RelativeSource Self}}">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailLine}"><Run Text="{Binding SelectionTitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding StateText, Mode=OneWay}"/></TextBlock>
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <TextBlock x:Name="EmptyTitle" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
-                        </Grid>
                     </DockPanel>
-                    <TextBlock x:Name="EmptyBody" Style="{StaticResource Detail}" Margin="14,0,14,12"
-                               Visibility="{Binding Visibility, ElementName=EmptyTitle}"/>
-                    <TextBlock Margin="14,0,14,12" TextWrapping="Wrap" DataContext="{Binding SelectedItem, ElementName=DeviceList}"
-                               Visibility="{Binding HintVisibility, FallbackValue=Collapsed}" Text="{Binding Hint}" Foreground="{Binding HintBrush}"/>
-                </StackPanel>
-
-                <DockPanel Margin="0,13">
-                    <TextBlock Style="{StaticResource Detail}" Text="设备功能" Margin="0,0,10,0"/>
-                    <TextBlock Style="{StaticResource Detail}" TextAlignment="Right" Text="投屏可与其他功能同时使用，拍照和摄像头不能同时开启。"/>
+                    <Grid DockPanel.Dock="Top" MinHeight="34">
+                        <ComboBox x:Name="DeviceList" AutomationProperties.Name="USB 设备"
+                                  TextSearch.TextPath="Title" SelectionChanged="DeviceList_SelectionChanged"
+                                  ToolTip="{Binding SelectedItem.DetailLine, RelativeSource={RelativeSource Self}}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailLine}"><Run Text="{Binding SelectionTitle, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding StateText, Mode=OneWay}"/></TextBlock>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock x:Name="EmptyTitle" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                    </Grid>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,10,0,14">
+                        <Button x:Name="RefreshButton" Content="刷新" Click="RefreshButton_Click" Margin="0,0,8,0"/>
+                        <Button x:Name="HandshakeButton" Style="{StaticResource PrimaryButtonStyle}"
+                                Content="连接设备" IsEnabled="False" Click="HandshakeButton_Click"/>
+                    </DockPanel>
+                    <Border DockPanel.Dock="Top" Background="#E0E6EE" Height="1" Margin="0,0,0,12"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <TextBlock x:Name="EmptyBody" Style="{StaticResource Detail}" LineHeight="22"
+                                       Visibility="{Binding Visibility, ElementName=EmptyTitle}"/>
+                            <TextBlock TextWrapping="Wrap" DataContext="{Binding SelectedItem, ElementName=DeviceList}"
+                                       Visibility="{Binding HintVisibility, FallbackValue=Collapsed}" Text="{Binding Hint}" Foreground="{Binding HintBrush}"/>
+                            <StackPanel Visibility="{Binding Visibility, ElementName=DeviceList}">
+                                <TextBlock x:Name="SessionDeviceText" Style="{StaticResource Detail}" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="SessionHeartbeatText" Style="{StaticResource Detail}"/>
+                            </StackPanel>
+                            <Border x:Name="ErrorBanner" AutomationProperties.AutomationId="ErrorBanner"
+                                    Background="#FEF2F2" Padding="10,8" Margin="0,10,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="13" TextWrapping="Wrap"/>
+                            </Border>
+                            <Border x:Name="WebcamPanel" AutomationProperties.AutomationId="WebcamPanel"
+                                    Visibility="Collapsed" Background="#101820" Margin="0,14,0,0">
+                                <Image x:Name="WebcamImage" Stretch="Uniform" MaxHeight="176"
+                                       AutomationProperties.Name="虚拟摄像头预览" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
+            </Border>
 
-                <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1">
-                    <StackPanel>
-                        <Border Style="{StaticResource FeatureRow}" BorderThickness="0">
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <TextBlock Text="设备功能" FontSize="16" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock TextAlignment="Right" Text="投屏可与其他功能同时使用，拍照和摄像头不能同时开启。">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Detail}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Visibility, ElementName=FeatureReasonBanner}" Value="Visible">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border x:Name="FeatureReasonBanner" AutomationProperties.AutomationId="FeatureReasonBanner" Visibility="Collapsed">
+                            <TextBlock x:Name="FeatureReasonText" TextAlignment="Right" Foreground="#854D0E" FontSize="13" TextWrapping="Wrap"/>
+                        </Border>
+                    </Grid>
+                </DockPanel>
+                <Border x:Name="PhotoBanner" DockPanel.Dock="Bottom" AutomationProperties.AutomationId="PhotoBanner"
+                        BorderThickness="1" Padding="10,7" Margin="0,8,0,0" Visibility="Collapsed">
+                    <DockPanel>
+                        <Border x:Name="NoticePhaseBadge" AutomationProperties.AutomationId="NoticePhaseBadge"
+                                Padding="6,2" VerticalAlignment="Top" Margin="0,0,10,0">
+                            <TextBlock x:Name="NoticePhaseText" FontWeight="SemiBold"/>
+                        </Border>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="60">
+                            <TextBlock x:Name="PhotoBannerText" FontSize="13" TextWrapping="Wrap"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <ScrollViewer x:Name="FeatureScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid Background="White" MinHeight="{Binding ViewportHeight, ElementName=FeatureScroll}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" MinHeight="108"/>
+                            <RowDefinition Height="0.72*" MinHeight="76"/>
+                            <RowDefinition Height="*" MinHeight="108"/>
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Style="{StaticResource FeatureRow}" BorderThickness="0">
                             <DockPanel VerticalAlignment="Center">
                                 <Path Style="{StaticResource Symbol}" Data="M3,4 H23 V18 H3 Z M13,18 V22 M8,22 H18"/>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <ComboBox x:Name="MirrorProfileCombo" Width="166" Margin="0,0,8,0" AutomationProperties.Name="投屏档位" SelectionChanged="ProfileCombo_SelectionChanged">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock ToolTip="{Binding DisplayName}"><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding MaxFps, Mode=OneWay}"/><Run Text=" fps"/></TextBlock>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                    <Button x:Name="MirrorButton" Width="112" Content="开启投屏" Style="{StaticResource PrimaryButtonStyle}"
+                                <Button x:Name="MirrorButton" DockPanel.Dock="Right" VerticalAlignment="Center" Width="110" Margin="8,0,0,0" Content="开启投屏" Style="{StaticResource PrimaryButtonStyle}"
                                             IsEnabled="False" Click="MirrorButton_Click"/>
-                                </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <WrapPanel>
                                         <TextBlock Text="屏幕投屏" FontSize="16" FontWeight="SemiBold"/>
@@ -119,16 +168,23 @@
                                         </Border>
                                     </WrapPanel>
                                     <TextBlock x:Name="MirrorCardStatus" Style="{StaticResource Detail}" Margin="0,4,0,0"/>
+                                    <WrapPanel Margin="0,7,0,0">
+                                        <ComboBox x:Name="MirrorProfileCombo" Width="146" Margin="0,0,8,0" AutomationProperties.Name="投屏档位" SelectionChanged="ProfileCombo_SelectionChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock ToolTip="{Binding DisplayName}"><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding MaxFps, Mode=OneWay}"/><Run Text=" fps"/></TextBlock>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </WrapPanel>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <Border Style="{StaticResource FeatureRow}">
+                        <Border Grid.Row="1" Style="{StaticResource FeatureRow}" MinHeight="76">
                             <DockPanel VerticalAlignment="Center">
                                 <Path Style="{StaticResource Symbol}" Data="M3,8 H8 L10,5 H16 L18,8 H23 V21 H3 Z M17,14 A4,4 0 1 0 9,14 A4,4 0 1 0 17,14"/>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <Button x:Name="PhotoButton" Width="112" Content="开始拍照"
+                                <Button x:Name="PhotoButton" DockPanel.Dock="Right" VerticalAlignment="Center" Width="110" Margin="8,0,0,0" Content="开始拍照"
                                             IsEnabled="False" Click="PhotoButton_Click"/>
-                                </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <WrapPanel>
                                         <TextBlock Text="手机拍照" FontSize="16" FontWeight="SemiBold"/>
@@ -140,25 +196,11 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <Border Style="{StaticResource FeatureRow}">
+                        <Border Grid.Row="2" Style="{StaticResource FeatureRow}">
                             <DockPanel VerticalAlignment="Center">
                                 <Path Style="{StaticResource Symbol}" Data="M3,6 H16 V20 H3 Z M16,11 L23,7 V19 L16,15 Z"/>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <ComboBox x:Name="LensCombo" Width="104" Margin="0,0,8,0" AutomationProperties.Name="镜头"
-                                              SelectedIndex="0" IsEnabled="False" SelectionChanged="LensCombo_SelectionChanged">
-                                        <ComboBoxItem Content="后置镜头"/>
-                                        <ComboBoxItem Content="前置镜头"/>
-                                    </ComboBox>
-                                    <ComboBox x:Name="WebcamProfileCombo" Width="166" Margin="0,0,8,0" AutomationProperties.Name="摄像头档位" SelectionChanged="ProfileCombo_SelectionChanged">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock ToolTip="{Binding DisplayName}"><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Height, Mode=OneWay}"/><Run Text="p"/></TextBlock>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                    <Button x:Name="CameraButton" Width="112" Content="开启摄像头"
+                                <Button x:Name="CameraButton" DockPanel.Dock="Right" VerticalAlignment="Center" Width="110" Margin="8,0,0,0" Content="开启摄像头"
                                             IsEnabled="False" Click="CameraButton_Click"/>
-                                </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
                                     <WrapPanel>
                                         <TextBlock Text="虚拟摄像头" FontSize="16" FontWeight="SemiBold"/>
@@ -167,35 +209,27 @@
                                         </Border>
                                     </WrapPanel>
                                     <TextBlock x:Name="CameraCardStatus" Style="{StaticResource Detail}" Margin="0,4,0,0"/>
+                                    <WrapPanel Margin="0,7,0,0">
+                                        <ComboBox x:Name="LensCombo" Width="100" Margin="0,0,8,0" AutomationProperties.Name="镜头"
+                                                  SelectedIndex="0" IsEnabled="False" SelectionChanged="LensCombo_SelectionChanged">
+                                            <ComboBoxItem Content="后置镜头"/>
+                                            <ComboBoxItem Content="前置镜头"/>
+                                        </ComboBox>
+                                        <ComboBox x:Name="WebcamProfileCombo" Width="146" Margin="0,0,8,0" AutomationProperties.Name="摄像头档位" SelectionChanged="ProfileCombo_SelectionChanged">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock ToolTip="{Binding DisplayName}"><Run Text="{Binding Label, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Height, Mode=OneWay}"/><Run Text="p"/></TextBlock>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </WrapPanel>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                    </StackPanel>
-                </Border>
-                <Border x:Name="FeatureReasonBanner" AutomationProperties.AutomationId="FeatureReasonBanner"
-                        Background="#FFFBEB" Padding="12,8" Margin="0,8,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="FeatureReasonText" Foreground="#854D0E" TextWrapping="Wrap"/>
-                </Border>
-                <Border x:Name="ErrorBanner" AutomationProperties.AutomationId="ErrorBanner"
-                        Background="#FEF2F2" Padding="12,8" Margin="0,8,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="ErrorText" Foreground="#B91C1C" TextWrapping="Wrap"/>
-                </Border>
-                <Border x:Name="PhotoBanner" AutomationProperties.AutomationId="PhotoBanner"
-                        BorderThickness="1" Padding="12,8" Margin="0,8,0,0" Visibility="Collapsed">
-                    <DockPanel>
-                        <Border x:Name="NoticePhaseBadge" AutomationProperties.AutomationId="NoticePhaseBadge"
-                                Padding="6,2" VerticalAlignment="Top" Margin="0,0,10,0">
-                            <TextBlock x:Name="NoticePhaseText" FontWeight="SemiBold"/>
-                        </Border>
-                        <TextBlock x:Name="PhotoBannerText" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </Border>
-                <Border x:Name="WebcamPanel" AutomationProperties.AutomationId="WebcamPanel"
-                        Visibility="Collapsed" Background="#101820" Margin="0,10,0,0">
-                    <Image x:Name="WebcamImage" Height="216" Stretch="Uniform"
-                           AutomationProperties.Name="虚拟摄像头预览" RenderOptions.BitmapScalingMode="HighQuality"/>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                        <Border Grid.RowSpan="3" BorderBrush="{StaticResource Line}" BorderThickness="1" IsHitTestVisible="False"/>
+                    </Grid>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
     </DockPanel>
 </Window>

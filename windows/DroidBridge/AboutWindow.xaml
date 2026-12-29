@@ -1,12 +1,14 @@
 <Window x:Class="DroidBridge.App.AboutWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:DroidBridge.App"
         Title="关于 DroidBridge" Width="430" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" Style="{StaticResource DesktopWindow}" ShowInTaskbar="False">
     <StackPanel>
         <StackPanel Background="White">
             <DockPanel Margin="24,22,24,18">
-                <Image Source="App.ico" Height="44" Width="44" Margin="0,0,12,0"/>
+                <Image Source="{x:Static app:AppInfo.HeaderLogo}" Height="44" Width="44" Margin="0,0,12,0"
+                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
                 <StackPanel>
                     <TextBlock Text="DroidBridge" Style="{StaticResource Heading}"/>
                     <TextBlock x:Name="VersionText" Style="{StaticResource Detail}"/>

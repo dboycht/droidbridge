@@ -95,6 +95,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
+        // 以逻辑像素约束初始大小，保留任务栏和窗口边框空间。
+        var area = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
         DeviceList.ItemsSource = _devices;
         RefreshFeatureUi();
         MirrorProfileCombo.ItemsSource = MirrorProfile.All;
@@ -725,19 +731,7 @@ public partial class MainWindow : Window
         PhotoBanner.BorderBrush = HexBrush(palette.BorderHex);
         PhotoBannerText.Foreground = HexBrush(palette.ForegroundHex);
         ApplyBadgeStyle(NoticePhaseBadge, NoticePhaseText, palette);
-        RevealNotice(PhotoBanner);
-    }
-
-    private void RevealNotice(Border banner)
-    {
-        if (banner.Visibility == Visibility.Visible) return;
-        banner.Visibility = Visibility.Visible;
-        // 只在首次出现时滚动，避免帧率更新反复抢走预览和用户的滚动位置。
-        Dispatcher.InvokeAsync(() =>
-        {
-            if (banner.IsVisible && WebcamPanel.Visibility != Visibility.Visible)
-                banner.BringIntoView();
-        }, DispatcherPriority.Loaded);
+        PhotoBanner.Visibility = Visibility.Visible;
     }
 
     private static void ApplyBadgeStyle(Border badge, TextBlock text, NoticePalette palette, string? badgeOverride = null)
@@ -1072,7 +1066,6 @@ public partial class MainWindow : Window
             null);
         WebcamImage.Source = bitmap;
         WebcamPanel.Visibility = Visibility.Visible;
-        Dispatcher.InvokeAsync(() => WebcamPanel.BringIntoView(), DispatcherPriority.Loaded);
         WebcamPreviewSession? session = null;
         var pipeline = new LatestFramePreview(_ => SchedulePreviewFrame(session!));
         session = new WebcamPreviewSession
@@ -1249,7 +1242,7 @@ public partial class MainWindow : Window
 
             if (gate.MutualExclusionBannerText is { Length: > 0 } mutexText)
             {
-                FeatureReasonText.Text = mutexText + "（投屏不受影响，可与当前任务并行）";
+                FeatureReasonText.Text = mutexText;
                 FeatureReasonBanner.Visibility = Visibility.Visible;
             }
             else
@@ -1277,7 +1270,7 @@ public partial class MainWindow : Window
             else if (!string.IsNullOrEmpty(_mirrorError))
             {
                 SetCardBadge(MirrorPhaseBadge, MirrorPhaseText, FeatureNoticePhase.Error, "失败");
-                MirrorCardStatus.Text = "投屏未在运行 · 失败原因见下方错误提示";
+                MirrorCardStatus.Text = "投屏未开启，请查看左侧提示";
             }
             else
             {
@@ -1468,7 +1461,7 @@ public partial class MainWindow : Window
             {
                 ReplaceDevices([]);
                 SetAdbError(ex.Message);
-                UpdateEmptyState(adbMissing: false);
+                UpdateEmptyState();
                 UpdateFooter();
                 CheckActiveDevice();
                 UpdateHandshakeState();
@@ -1482,7 +1475,7 @@ public partial class MainWindow : Window
                 return;
             }
             ReplaceDevices(devices);
-            UpdateEmptyState(adbMissing: false);
+            UpdateEmptyState();
             UpdateFooter();
             CheckActiveDevice();
             UpdateHandshakeState();
@@ -1586,12 +1579,17 @@ public partial class MainWindow : Window
         UpdateHandshakeState();
     }
 
-    private void UpdateEmptyState(bool adbMissing)
+    private void UpdateEmptyState()
     {
         var isEmpty = _devices.Count == 0;
         EmptyTitle.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
 
-        if (isEmpty && !adbMissing)
+        if (_adbError is not null)
+        {
+            EmptyTitle.Text = "无法读取设备列表";
+            EmptyBody.Text = "请检查 ADB 运行环境后点击「刷新」。";
+        }
+        else if (isEmpty)
         {
             EmptyTitle.Text = "未检测到 Android 设备";
             EmptyBody.Text =
@@ -1625,6 +1623,13 @@ public partial class MainWindow : Window
         {
             SetButton("连接设备", false);
             SetHint("未找到 ADB 工具", HintNormal);
+            return;
+        }
+
+        if (_adbError is not null)
+        {
+            SetButton("连接设备", false);
+            SetHint("未能读取 USB 设备，请查看左侧错误信息。", HintError);
             return;
         }
 
@@ -1679,7 +1684,7 @@ public partial class MainWindow : Window
         }
 
         ErrorText.Text = message;
-        RevealNotice(ErrorBanner);
+        ErrorBanner.Visibility = Visibility.Visible;
     }
 
     private void SetRefreshingUi(bool refreshing)
@@ -1731,7 +1736,7 @@ public partial class MainWindow : Window
         {
             var isError = ReferenceEquals(brush, HintError);
             SessionStatusDot.Fill = isError ? HintError : HexBrush("#94A3B8");
-            SessionPhaseTitle.Text = isError ? "连接失败" : "未连接";
+            SessionPhaseTitle.Text = _adbError is not null ? "检测失败" : isError ? "连接失败" : "未连接";
             var selected = SelectedDevice();
             SessionDeviceText.Text = selected is null
                 ? "请用 USB 连接手机并选择已授权设备。"
