@@ -49,6 +49,11 @@ public sealed class WebcamClient
         }
 
         var requestId = Guid.NewGuid().ToString("N");
+        var forwardSpec = WebcamProtocol.ForwardSpec(requestId);
+        int? port = null;
+        var launchRejected = false;
+        var tcpConnected = false;
+        TcpClient? client = null;
         onProgress?.Invoke(WebcamProgress.Starting);
         List<string> extras = ["--es", "request", requestId, "--es", "lens", lens];
         if (profile is not null)
@@ -58,25 +63,24 @@ public sealed class WebcamClient
 
         try
         {
-            await _adb.StartActivityWithExtrasAsync(
-                serial,
-                WebcamProtocol.ActivityComponent,
-                extras,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (AdbException ex)
-        {
-            throw new WebcamException($"启动手机摄像头页面失败：{ex.Message}", innerException: ex);
-        }
+            try
+            {
+                await _adb.StartActivityWithExtrasAsync(
+                    serial,
+                    WebcamProtocol.ActivityComponent,
+                    extras,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (AdbException ex)
+            {
+                launchRejected = true;
+                throw new WebcamException($"启动手机摄像头页面失败：{ex.Message}", innerException: ex);
+            }
 
-        int? port = null;
-        TcpClient? client = null;
-        try
-        {
             onProgress?.Invoke(WebcamProgress.WaitingForReady);
             try
             {
-                port = await _adb.CreateForwardAsync(serial, WebcamProtocol.ForwardSpec(requestId), cancellationToken)
+                port = await _adb.CreateForwardAsync(serial, forwardSpec, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (AdbException ex)
@@ -84,7 +88,7 @@ public sealed class WebcamClient
                 throw new WebcamException($"创建摄像头转发失败：{ex.Message}", innerException: ex);
             }
 
-            client = await ConnectReadyAsync(port.Value, cancellationToken).ConfigureAwait(false);
+            client = await ConnectReadyAsync(port.Value, () => tcpConnected = true, cancellationToken).ConfigureAwait(false);
             var stream = client.GetStream();
 
             onProgress?.Invoke(WebcamProgress.WaitingForStart);
@@ -112,6 +116,11 @@ public sealed class WebcamClient
         finally
         {
             client?.Dispose();
+            if (!tcpConnected && !launchRejected)
+            {
+                await PeerConnectionKick.TryKickAsync(_adb, serial, forwardSpec, port).ConfigureAwait(false);
+            }
+
             if (port is int createdPort)
             {
                 await _adb.RemoveForwardQuietlyAsync(serial, createdPort, CancellationToken.None).ConfigureAwait(false);
@@ -119,7 +128,10 @@ public sealed class WebcamClient
         }
     }
 
-    private async Task<TcpClient> ConnectReadyAsync(int port, CancellationToken cancellationToken)
+    private async Task<TcpClient> ConnectReadyAsync(
+        int port,
+        Action onTcpConnected,
+        CancellationToken cancellationToken)
     {
         var window = System.Diagnostics.Stopwatch.StartNew();
         Exception? lastError = null;
@@ -138,6 +150,7 @@ public sealed class WebcamClient
                     try
                     {
                         await client.ConnectAsync(IPAddress.Loopback, port, connectCts.Token).ConfigureAwait(false);
+                        onTcpConnected();
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {

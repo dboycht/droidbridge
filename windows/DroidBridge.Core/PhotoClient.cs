@@ -32,30 +32,34 @@ public sealed class PhotoClient
         }
 
         var requestId = Guid.NewGuid().ToString("N");
+        var forwardSpec = PhotoProtocol.ForwardSpec(requestId);
         var stopwatch = Stopwatch.StartNew();
+        int? port = null;
+        var launchRejected = false;
+        var tcpConnected = false;
 
+        TcpClient? client = null;
         onProgress?.Invoke(PhotoProgress.Starting);
         try
         {
-            await _adb.StartActivityWithExtrasAsync(
-                serial,
-                PhotoProtocol.ActivityComponent,
-                ["--es", "request", requestId],
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (AdbException ex)
-        {
-            throw new PhotoException($"启动手机拍照页面失败：{ex.Message}", innerException: ex);
-        }
+            try
+            {
+                await _adb.StartActivityWithExtrasAsync(
+                    serial,
+                    PhotoProtocol.ActivityComponent,
+                    ["--es", "request", requestId],
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (AdbException ex)
+            {
+                launchRejected = true;
+                throw new PhotoException($"启动手机拍照页面失败：{ex.Message}", innerException: ex);
+            }
 
-        int? port = null;
-        TcpClient? client = null;
-        try
-        {
             onProgress?.Invoke(PhotoProgress.WaitingForReady);
             try
             {
-                port = await _adb.CreateForwardAsync(serial, PhotoProtocol.ForwardSpec(requestId), cancellationToken)
+                port = await _adb.CreateForwardAsync(serial, forwardSpec, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (AdbException ex)
@@ -63,7 +67,7 @@ public sealed class PhotoClient
                 throw new PhotoException($"创建照片转发失败：{ex.Message}", innerException: ex);
             }
 
-            client = await ConnectReadyAsync(port.Value, cancellationToken).ConfigureAwait(false);
+            client = await ConnectReadyAsync(port.Value, () => tcpConnected = true, cancellationToken).ConfigureAwait(false);
             var stream = client.GetStream();
 
             onProgress?.Invoke(PhotoProgress.WaitingForShutter);
@@ -111,6 +115,11 @@ public sealed class PhotoClient
         finally
         {
             client?.Dispose();
+            if (!tcpConnected && !launchRejected)
+            {
+                await PeerConnectionKick.TryKickAsync(_adb, serial, forwardSpec, port).ConfigureAwait(false);
+            }
+
             if (port is int createdPort)
             {
                 await _adb.RemoveForwardQuietlyAsync(serial, createdPort, CancellationToken.None).ConfigureAwait(false);
@@ -118,7 +127,10 @@ public sealed class PhotoClient
         }
     }
 
-    private async Task<TcpClient> ConnectReadyAsync(int port, CancellationToken cancellationToken)
+    private async Task<TcpClient> ConnectReadyAsync(
+        int port,
+        Action onTcpConnected,
+        CancellationToken cancellationToken)
     {
         var window = Stopwatch.StartNew();
         Exception? lastError = null;
@@ -137,6 +149,7 @@ public sealed class PhotoClient
                     try
                     {
                         await client.ConnectAsync(IPAddress.Loopback, port, connectCts.Token).ConfigureAwait(false);
+                        onTcpConnected();
                     }
                     catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                     {
