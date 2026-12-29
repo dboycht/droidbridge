@@ -100,7 +100,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="投屏" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                <Border x:Name="MirrorPhaseBadge" AutomationProperties.AutomationId="MirrorPhaseBadge" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
+                                <Border x:Name="MirrorPhaseBadge" AutomationProperties.AutomationId="MirrorPhaseBadge" AutomationProperties.IsControlElement="True" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
                                     <TextBlock x:Name="MirrorPhaseText" Text="未开启" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
                                 </Border>
                             </Grid>
@@ -132,7 +132,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="拍照" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                <Border x:Name="PhotoPhaseBadge" AutomationProperties.AutomationId="PhotoPhaseBadge" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
+                                <Border x:Name="PhotoPhaseBadge" AutomationProperties.AutomationId="PhotoPhaseBadge" AutomationProperties.IsControlElement="True" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
                                     <TextBlock x:Name="PhotoPhaseText" Text="未启动" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
                                 </Border>
                             </Grid>
@@ -169,7 +169,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="摄像头" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
-                                <Border x:Name="CameraPhaseBadge" AutomationProperties.AutomationId="CameraPhaseBadge" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
+                                <Border x:Name="CameraPhaseBadge" AutomationProperties.AutomationId="CameraPhaseBadge" AutomationProperties.IsControlElement="True" Grid.Column="1" Background="#F8FAFC" CornerRadius="8" Padding="8,3">
                                     <TextBlock x:Name="CameraPhaseText" Text="未开启" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
                                 </Border>
                             </Grid>
@@ -196,7 +196,7 @@
                 </WrapPanel>
 
                 <!-- 禁用时互斥/限制原因常驻说明（不依赖悬停提示） -->
-                <Border x:Name="FeatureReasonBanner" AutomationProperties.AutomationId="FeatureReasonBanner" Visibility="Collapsed" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,10">
+                <Border x:Name="FeatureReasonBanner" AutomationProperties.AutomationId="FeatureReasonBanner" AutomationProperties.IsControlElement="True" Visibility="Collapsed" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1" CornerRadius="10" Padding="12,9" Margin="0,0,0,10">
                     <StackPanel>
                         <TextBlock Text="当前功能限制 / 互斥原因" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E" Margin="0,0,0,3" />
                         <TextBlock x:Name="FeatureReasonText" FontSize="12" Foreground="#92400E" TextWrapping="Wrap" />
@@ -204,18 +204,18 @@
                 </Border>
 
                 <!-- 错误横幅（文档流内，绝不遮挡按钮或设备列表） -->
-                <Border x:Name="ErrorBanner" AutomationProperties.AutomationId="ErrorBanner" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,10">
+                <Border x:Name="ErrorBanner" AutomationProperties.AutomationId="ErrorBanner" AutomationProperties.IsControlElement="True" Visibility="Collapsed" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,10">
                     <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap" />
                 </Border>
 
                 <!-- 活动阶段横幅：左侧阶段徽章（准备/运行/完成/取消/失败），右侧详情自动换行 -->
-                <Border x:Name="PhotoBanner" AutomationProperties.AutomationId="PhotoBanner" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,10">
+                <Border x:Name="PhotoBanner" AutomationProperties.AutomationId="PhotoBanner" AutomationProperties.IsControlElement="True" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="NoticePhaseBadge" AutomationProperties.AutomationId="NoticePhaseBadge" Background="#DBEAFE" CornerRadius="8" Padding="9,4" VerticalAlignment="Top" Margin="0,0,10,0">
+                        <Border x:Name="NoticePhaseBadge" AutomationProperties.AutomationId="NoticePhaseBadge" AutomationProperties.IsControlElement="True" Background="#DBEAFE" CornerRadius="8" Padding="9,4" VerticalAlignment="Top" Margin="0,0,10,0">
                             <TextBlock x:Name="NoticePhaseText" Text="准备" FontSize="11.5" FontWeight="Bold" Foreground="#1D4ED8" />
                         </Border>
                         <TextBlock x:Name="PhotoBannerText" Grid.Column="1" Foreground="#1D4ED8" FontSize="12" LineHeight="19" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -223,7 +223,7 @@
                 </Border>
 
                 <!-- 摄像头预览独立卡片（不再覆盖在设备列表上方） -->
-                <Border x:Name="WebcamPanel" AutomationProperties.AutomationId="WebcamPanel" Visibility="Collapsed" Background="#0B1220" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" Margin="0,0,0,12" ClipToBounds="True">
+                <Border x:Name="WebcamPanel" AutomationProperties.AutomationId="WebcamPanel" AutomationProperties.IsControlElement="True" Visibility="Collapsed" Background="#0B1220" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="12" Margin="0,0,0,12" ClipToBounds="True">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
