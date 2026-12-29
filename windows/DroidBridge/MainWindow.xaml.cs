@@ -62,18 +62,25 @@ public partial class MainWindow : Window
     private string? _photoAbortReason;
 
     private readonly byte[] _canvasBuffer = new byte[Nv12Canvas.FrameBytes];
-    private readonly byte[] _previewBgra = new byte[Nv12Canvas.PreviewBytes];
+    private WebcamPreviewSession? _previewSession;
     private CancellationTokenSource? _webcamCts;
     private Task? _webcamTask;
     private bool _webcamActive;
-    private bool _webcamFirstFrameShown;
     private string? _webcamFault;
     private string? _webcamInfoText;
     private int _webcamRotationTurns;
-    private WriteableBitmap? _webcamBitmap;
     private VirtualCameraFrameWriter? _vcWriter;
     private VirtualCameraHost? _vcHost;
     private string? _vcError;
+
+    private sealed class WebcamPreviewSession
+    {
+        public required LatestFramePreview Pipeline { get; init; }
+
+        public required WriteableBitmap Bitmap { get; init; }
+
+        public bool FirstFrameShown { get; set; }
+    }
 
     public MainWindow()
     {
@@ -98,6 +105,7 @@ public partial class MainWindow : Window
             _sessionCts?.Cancel();
             _photoCts?.Cancel();
             _webcamCts?.Cancel();
+            _previewSession?.Pipeline.Close();
             _connection?.Dispose();
             _mirror?.Terminate();
             _mirror?.Dispose();
@@ -399,14 +407,14 @@ public partial class MainWindow : Window
             _webcamActive = false;
             _webcamTask = null;
             _webcamCts = null;
-            _webcamFirstFrameShown = false;
             _webcamFault = null;
             _abortReason = null;
             _sessionStatus = endMessage;
             _sessionStatusBrush = endBrush;
+            _previewSession?.Pipeline.Close();
+            _previewSession = null;
             WebcamPanel.Visibility = Visibility.Collapsed;
             WebcamImage.Source = null;
-            _webcamBitmap = null;
             ShowPhotoMessage(null, PhotoNoticeKind.Info);
             RestoreSelection();
             UpdateMirrorButton();
@@ -713,7 +721,6 @@ public partial class MainWindow : Window
 
         _webcamActive = true;
         _webcamFault = null;
-        _webcamFirstFrameShown = false;
         _webcamRotationTurns = 0;
         _webcamInfoText = null;
         _webcamCts = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
@@ -733,6 +740,8 @@ public partial class MainWindow : Window
         var client = new WebcamClient(adb);
         WebcamConnection? connection = null;
         FfmpegH264Decoder? decoder = null;
+        WebcamPreviewSession? previewSession = null;
+        Action<byte[], int, int>? onFrame = null;
         var endMessage = "摄像头已停止";
         var endKind = PhotoNoticeKind.Info;
         try
@@ -744,7 +753,9 @@ public partial class MainWindow : Window
                 cancellationToken).ConfigureAwait(false);
             var info = connection.Info;
             _webcamInfoText = $"{info.Width}×{info.Height}@{info.Fps}";
-            await Dispatcher.InvokeAsync(() => PrepareWebcamPreview(info));
+            var previewOperation = Dispatcher.InvokeAsync(() => CreateWebcamPreview(info));
+            previewSession = await previewOperation.Task.ConfigureAwait(false);
+            var session = previewSession ?? throw new InvalidOperationException("预览会话创建失败。");
 
             try
             {
@@ -761,7 +772,8 @@ public partial class MainWindow : Window
             }
 
             decoder = new FfmpegH264Decoder(info.Width, info.Height, info.Fps);
-            decoder.FrameDecoded += OnDecodedFrame;
+            onFrame = (frame, width, height) => OnDecodedFrame(session, frame, width, height);
+            decoder.FrameDecoded += onFrame;
             decoder.Faulted += message =>
             {
                 _webcamFault = message;
@@ -816,7 +828,11 @@ public partial class MainWindow : Window
         {
             if (decoder is not null)
             {
-                decoder.FrameDecoded -= OnDecodedFrame;
+                if (onFrame is not null)
+                {
+                    decoder.FrameDecoded -= onFrame;
+                }
+
                 await decoder.DisposeAsync().ConfigureAwait(false);
             }
 
@@ -837,14 +853,18 @@ public partial class MainWindow : Window
 
             await Dispatcher.InvokeAsync(() =>
             {
+                previewSession?.Pipeline.Close();
+                if (ReferenceEquals(_previewSession, previewSession))
+                {
+                    _previewSession = null;
+                }
+
                 _webcamActive = false;
                 _webcamTask = null;
-                _webcamFirstFrameShown = false;
                 _webcamCts?.Dispose();
                 _webcamCts = null;
                 WebcamPanel.Visibility = Visibility.Collapsed;
                 WebcamImage.Source = null;
-                _webcamBitmap = null;
                 if (_phase == SessionPhase.Connected)
                 {
                     ShowPhotoMessage(endMessage, endKind);
@@ -878,23 +898,97 @@ public partial class MainWindow : Window
         ShowPhotoMessage(text, PhotoNoticeKind.Info);
     }
 
-    private void PrepareWebcamPreview(WebcamInfo info)
+    private WebcamPreviewSession CreateWebcamPreview(WebcamInfo info)
     {
-        _webcamBitmap = new WriteableBitmap(
+        _previewSession?.Pipeline.Close();
+        var bitmap = new WriteableBitmap(
             Nv12Canvas.Width,
             Nv12Canvas.Height,
             96,
             96,
             PixelFormats.Bgra32,
             null);
-        WebcamImage.Source = _webcamBitmap;
+        WebcamImage.Source = bitmap;
         WebcamPanel.Visibility = Visibility.Visible;
+        WebcamPreviewSession? session = null;
+        var pipeline = new LatestFramePreview(_ => SchedulePreviewFrame(session!));
+        session = new WebcamPreviewSession { Pipeline = pipeline, Bitmap = bitmap };
+        _previewSession = session;
         ShowPhotoMessage($"摄像头通道已建立（{info.Width}×{info.Height}@{info.Fps}），等待首帧…", PhotoNoticeKind.Info);
+        return session;
     }
 
-    private void OnDecodedFrame(byte[] nv12, int width, int height)
+    /// <summary>解码线程调用：只排队一个 UI 渲染回调，不等待 UI 线程。</summary>
+    private void SchedulePreviewFrame(WebcamPreviewSession session)
     {
-        if (!_webcamActive)
+        try
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                session.Pipeline.Close();
+                return;
+            }
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () => RenderPreviewFrame(session));
+        }
+        catch (Exception)
+        {
+            session.Pipeline.Close();
+        }
+    }
+
+    private void RenderPreviewFrame(WebcamPreviewSession session)
+    {
+        if (!session.Pipeline.TryTake(out var buffer, out var info))
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_previewSession, session) || !_webcamActive)
+        {
+            return;
+        }
+
+        try
+        {
+            session.Bitmap.WritePixels(
+                new Int32Rect(0, 0, Nv12Canvas.Width, Nv12Canvas.Height),
+                buffer,
+                Nv12Canvas.Width * 4,
+                0);
+        }
+        catch (Exception ex)
+        {
+            _webcamFault = $"预览写入失败：{ex.Message}";
+            try
+            {
+                _webcamCts?.Cancel();
+            }
+            catch (Exception)
+            {
+                // 已释放。
+            }
+
+            return;
+        }
+
+        if (!session.FirstFrameShown)
+        {
+            session.FirstFrameShown = true;
+            var turns = ((info.RotationTurns % 4) + 4) % 4;
+            var vcNote = _vcHost?.IsRunning == true
+                ? "，虚拟摄像头已开启"
+                : string.IsNullOrEmpty(_vcError) ? string.Empty : $"，虚拟摄像头不可用（{_vcError}）";
+            ShowPhotoMessage(
+                $"摄像头运行中（{_webcamInfoText}，首帧已解码，旋转 {turns * 90}°{vcNote}）",
+                PhotoNoticeKind.Success);
+        }
+    }
+
+    /// <summary>ffmpeg 解码线程回调：虚拟设备立即发布，预览异步交给 UI，不在此处阻塞等待。</summary>
+    private void OnDecodedFrame(WebcamPreviewSession preview, byte[] nv12, int width, int height)
+    {
+        if (preview.Pipeline.IsClosed)
         {
             return;
         }
@@ -912,34 +1006,12 @@ public partial class MainWindow : Window
                 _vcError = ex.Message;
             }
 
-            Nv12Canvas.ToBgra32(_canvasBuffer, _previewBgra);
-            Dispatcher.Invoke(() =>
-            {
-                if (!_webcamActive || _webcamBitmap is null)
-                {
-                    return;
-                }
-
-                _webcamBitmap.WritePixels(
-                    new Int32Rect(0, 0, Nv12Canvas.Width, Nv12Canvas.Height),
-                    _previewBgra,
-                    Nv12Canvas.Width * 4,
-                    0);
-                if (!_webcamFirstFrameShown)
-                {
-                    _webcamFirstFrameShown = true;
-                    var vcNote = _vcHost?.IsRunning == true
-                        ? "，虚拟摄像头已开启"
-                        : string.IsNullOrEmpty(_vcError) ? string.Empty : $"，虚拟摄像头不可用（{_vcError}）";
-                    ShowPhotoMessage(
-                        $"摄像头运行中（{_webcamInfoText}，首帧已解码，旋转 {turns * 90}°{vcNote}）",
-                        PhotoNoticeKind.Success);
-                }
-            });
+            Nv12Canvas.ToBgra32(_canvasBuffer, preview.Pipeline.ProducerBuffer);
+            preview.Pipeline.Submit(turns);
         }
         catch (Exception ex)
         {
-            if (_webcamActive)
+            if (!preview.Pipeline.IsClosed)
             {
                 _webcamFault = $"预览处理失败：{ex.Message}";
                 try
