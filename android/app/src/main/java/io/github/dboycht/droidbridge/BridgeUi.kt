@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnAttach
 import kotlin.math.roundToInt
 
 internal enum class ActionStyle { PRIMARY, SECONDARY, STOP }
@@ -31,9 +32,13 @@ internal class BridgeUi(private val screen: Activity, dark: Boolean = false) {
 
     init {
         WindowCompat.setDecorFitsSystemWindows(screen.window, false)
-        WindowCompat.getInsetsController(screen.window, root).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
+        // PhoneWindow may not have a DecorView until setContentView installs the root.
+        root.doOnAttach { view ->
+            WindowCompat.getInsetsController(screen.window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+            ViewCompat.requestApplyInsets(view)
         }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
