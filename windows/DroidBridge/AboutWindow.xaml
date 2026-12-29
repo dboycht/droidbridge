@@ -1,0 +1,65 @@
+<Window x:Class="DroidBridge.App.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="关于 DroidBridge"
+        Width="420"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="White"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True">
+    <StackPanel Margin="24">
+
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Width="44" Height="44" CornerRadius="12">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#2F6FED" Offset="0" />
+                        <GradientStop Color="#5B4BE0" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <TextBlock Text="DB" Foreground="White" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="DroidBridge" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBlock x:Name="VersionText" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Text="通过 USB 调试连接 Android 手机与 Windows 11 电脑。当前阶段：ADB 设备发现与授权状态。" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20" Margin="0,16,0,0" />
+
+        <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,18,0,14" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="作者" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" />
+            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="AuthorText" FontSize="12.5" Foreground="{StaticResource TextPrimaryBrush}" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="许可证" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,9,0,0" />
+            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="LicenseText" FontSize="12.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,9,0,0" />
+
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="源码仓库" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,9,0,0" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,9,0,0" FontSize="12.5" TextWrapping="Wrap">
+                <Hyperlink x:Name="RepoLink" Click="RepoLink_Click" Foreground="{StaticResource AccentBrush}" TextDecorations="None" />
+            </TextBlock>
+
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="版本来源" FontSize="12.5" Foreground="{StaticResource TextTertiaryBrush}" Margin="0,9,0,0" />
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="VersionSourceText" FontSize="12.5" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,9,0,0" />
+        </Grid>
+
+        <Button Content="关闭" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right" Margin="0,22,0,0" IsCancel="True" IsDefault="True" Click="CloseButton_Click" />
+    </StackPanel>
+</Window>

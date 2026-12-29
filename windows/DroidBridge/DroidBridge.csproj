@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DroidBridge</AssemblyName>
+    <RootNamespace>DroidBridge.App</RootNamespace>
+    <Product>DroidBridge</Product>
+    <AssemblyTitle>DroidBridge</AssemblyTitle>
+    <Company>Mizuki</Company>
+    <Authors>Mizuki</Authors>
+    <Description>Android 与 Windows 11 通过 USB 调试互联的桌面端</Description>
+    <Copyright>Copyright (c) Mizuki</Copyright>
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\version.txt').Trim())</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\version.txt" LogicalName="DroidBridge.version.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DroidBridge.Core\DroidBridge.Core.csproj" />
+  </ItemGroup>
+
+</Project>
