@@ -163,7 +163,16 @@ public sealed class WebcamClient
                 }
                 else
                 {
-                    ThrowIfTerminal(line);
+                    try
+                    {
+                        ThrowIfTerminal(line);
+                    }
+                    catch (WebcamException ex)
+                    {
+                        ex.IsFirstLineError = true;
+                        throw;
+                    }
+
                     if (!string.Equals(line, "READY", StringComparison.Ordinal))
                     {
                         client.Dispose();

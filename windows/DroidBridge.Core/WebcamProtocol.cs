@@ -61,4 +61,7 @@ public sealed class WebcamException(string message, string? androidCode = null, 
     : Exception(message, innerException)
 {
     public string? AndroidCode { get; } = androidCode;
+
+    /// <summary>是否为通道首行返回的协议错误（用于区分仅允许镜头切换重试的首行 ERROR session）。</summary>
+    public bool IsFirstLineError { get; internal set; }
 }

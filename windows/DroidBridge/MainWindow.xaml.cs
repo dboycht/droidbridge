@@ -803,10 +803,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        StartWebcam();
+        StartWebcam(version);
     }
 
-    private void StartWebcam()
+    private void StartWebcam(int? lensSwitchVersion = null)
     {
         if (_phase != SessionPhase.Connected || _adbClient is null || _sessionSerial is null ||
             _sessionCts is null || _sessionToken is null)
@@ -829,7 +829,7 @@ public partial class MainWindow : Window
         var serial = _sessionSerial;
         var lens = LensCombo.SelectedIndex == 1 ? "front" : "back";
         var profile = SelectedWebcamProfile;
-        _ = RunWebcamAsync(handle, adb, serial, lens, profile, handle.Token);
+        _ = RunWebcamAsync(handle, adb, serial, lens, profile, lensSwitchVersion, handle.Token);
     }
 
     private async Task RunWebcamAsync(
@@ -838,6 +838,7 @@ public partial class MainWindow : Window
         string serial,
         string lens,
         WebcamProfile profile,
+        int? lensSwitchVersion,
         CancellationToken cancellationToken)
     {
         var client = new WebcamClient(adb);
@@ -850,18 +851,33 @@ public partial class MainWindow : Window
         string? vcError = null;
         try
         {
-            connection = await client.ConnectAsync(
-                serial,
-                lens,
-                profile,
-                progress => _ = Dispatcher.InvokeAsync(() =>
+            void onProgress(WebcamProgress progress) => _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (IsHandleUiRelevant(handle))
                 {
-                    if (IsHandleUiRelevant(handle))
-                    {
-                        ShowWebcamProgress(progress);
-                    }
-                }),
-                cancellationToken).ConfigureAwait(false);
+                    ShowWebcamProgress(progress);
+                }
+            });
+
+            if (lensSwitchVersion is int expectedVersion)
+            {
+                var sessionToken = handle.SessionToken;
+                connection = await WebcamSessionRetry.ConnectForLensSwitchAsync(
+                    ct => client.ConnectAsync(serial, lens, profile, onProgress, ct),
+                    shouldContinueRetry: () =>
+                        !cancellationToken.IsCancellationRequested &&
+                        _cameraCoordinator.IsCurrent(handle) &&
+                        ReferenceEquals(_sessionToken, sessionToken) &&
+                        Volatile.Read(ref _lensChangeVersion) == expectedVersion,
+                    timing: null,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // 普通启动不经过 ERROR session 重试
+                connection = await client.ConnectAsync(
+                    serial, lens, profile, onProgress, cancellationToken).ConfigureAwait(false);
+            }
 
             if (!IsHandleUiRelevant(handle))
             {
