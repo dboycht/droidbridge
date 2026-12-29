@@ -9,6 +9,10 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".ControlService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <activity android:name=".WebcamActivity" android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:configChanges="orientation|screenSize|smallestScreenSize"
+            android:excludeFromRecents="true" />
         <activity android:name=".PhotoActivity" android:exported="true"
             android:permission="android.permission.DUMP"
             android:configChanges="orientation|screenSize|smallestScreenSize"

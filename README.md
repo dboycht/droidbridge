@@ -50,6 +50,12 @@ scrcpy.exe --serial SERIAL --no-audio --video-codec=h264 --max-size=1920 --max-f
 
 桌面端按[照片协议 v1](protocol/photo-v1.md)发起请求。手机首次进入拍摄页需允许相机权限，预览后点“拍照并复制到电脑”。手机仅在收到电脑的成功回执后提示已复制。取消请求不会触发自动重拍。照片通过独立的 ADB 通道发送，不保存到手机相册。
 
+## USB 摄像头
+
+Android 发送端按[摄像头协议 v1](protocol/webcam-v1.md)接收 Windows 请求。确认镜头后在手机上点“开启前置摄像头”或“开启后置摄像头”。保持页面可见，离开页面或点“停止并退出”会释放相机。摄像头与拍照互斥，仅传输视频。目标为 1080p、30 fps，实际规格由设备协商。
+
+Windows 应用要在摄像头列表中选择 DroidBridge，还需桌面端完成视频解码和 Media Foundation 虚拟摄像头注册。
+
 ## 发布分工
 
 两端共用根目录的 `version.txt`。仅在维护者明确要求时，由 Mac 端升号、创建不带 v 前缀的标签并管理 GitHub Release。Mac 提供 APK，Windows 提供桌面端和虚拟摄像头安装包。两端从同一提交构建，附件齐备并经维护者确认后由 Mac 发布。

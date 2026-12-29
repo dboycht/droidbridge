@@ -45,7 +45,7 @@ class PhotoActivity : ComponentActivity() {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             if (ending) return
             val control = (binder as ControlService.LocalBinder).service
-            if (!control.acquirePhoto(lost)) {
+            if (!control.acquireCamera(lost)) {
                 finishRequest("请先连接 Windows，并确保没有其他拍照请求")
                 return
             }
@@ -209,7 +209,7 @@ class PhotoActivity : ComponentActivity() {
         ending = true
         main.removeCallbacksAndMessages(null)
         channel?.close()
-        service?.releasePhoto(lost)
+        service?.releaseCamera(lost)
         if (bound) unbindService(connection)
         super.onDestroy()
     }
