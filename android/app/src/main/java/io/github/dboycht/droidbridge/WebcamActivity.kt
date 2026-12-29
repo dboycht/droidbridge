@@ -8,10 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import android.util.Range
-import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -26,6 +24,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import java.io.IOException
 
 class WebcamActivity : ComponentActivity() {
+    private lateinit var title: TextView
     private lateinit var hint: TextView
     private lateinit var start: Button
     private var stream: WebcamStream? = null
@@ -57,16 +56,14 @@ class WebcamActivity : ComponentActivity() {
         }
         front = lens == "front"
         profile = WebcamProfile.parse(intent.getStringExtra("profile"))
-        val gap = (24 * resources.displayMetrics.density).toInt()
-        hint = TextView(this).apply {
-            text = "正在连接 Windows…"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setPadding(0, gap, 0, gap)
-        }
-        start = Button(this).apply {
+        val ui = BridgeUi(this)
+        ui.header("USB 摄像头")
+        title = ui.label(27f, true).apply { text = if (front) "前置摄像头" else "后置摄像头" }
+        hint = ui.label(17f).apply { text = "正在连接 Windows…" }
+        ui.body(title, hint)
+        val action = if (front) "开启前置摄像头" else "开启后置摄像头"
+        start = ui.action(action, ActionStyle.PRIMARY).apply {
             isEnabled = false
-            text = if (front) "开启前置摄像头" else "开启后置摄像头"
             setOnClickListener {
                 isEnabled = false
                 if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -74,18 +71,12 @@ class WebcamActivity : ComponentActivity() {
                 else permission.launch(Manifest.permission.CAMERA)
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(gap, gap, gap, gap)
-            addView(TextView(context).apply { text = "DroidBridge · USB 摄像头"; textSize = 22f })
-            addView(hint)
-            addView(start)
-            addView(Button(context).apply {
-                text = "停止并退出"
-                setOnClickListener { end("摄像头已关闭") }
-            })
+        // Keep both action slots in place even when the first frame arrives.
+        ui.bottom(start)
+        ui.bottom(ui.action("停止并退出", ActionStyle.STOP).apply {
+            setOnClickListener { end("摄像头已关闭") }
         })
+        setContentView(ui.root)
         onBackPressedDispatcher.addCallback(this) { end("摄像头已关闭") }
         deadline(8000)
         try {
@@ -109,6 +100,7 @@ class WebcamActivity : ComponentActivity() {
 
     private fun openCamera() {
         deadline(10000)
+        start.text = "正在启动…"
         hint.text = "正在启动摄像头…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val future = ProcessCameraProvider.getInstance(this)
@@ -136,10 +128,11 @@ class WebcamActivity : ComponentActivity() {
                     stream?.encode(request, profile, { degrees }) {
                         if (!stopped) {
                             handler.removeCallbacks(timeout)
-                            start.visibility = Button.GONE
+                            title.text = if (front) "前置摄像头运行中" else "后置摄像头运行中"
+                            start.text = "正在向 Windows 发送画面"
                             val size = request.resolution
                             val rate = profile.bitrate(size.width, size.height) / 1_000_000
-                            hint.text = "正在发送 · ${profile.label} · $size\n目标 ${profile.fps} fps · $rate Mbps\n离开此页面将停止传输"
+                            hint.text = "${profile.label} · $size\n目标 ${profile.fps} fps · $rate Mbps\n离开此页面将停止传输"
                         }
                     }
                 }

@@ -2,11 +2,9 @@ package io.github.dboycht.droidbridge
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -50,37 +48,21 @@ class PhotoActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
-        hint = TextView(this).apply {
+        val ui = BridgeUi(this, dark = true)
+        hint = ui.label(15f).apply {
             text = "正在连接 Windows…"
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            textSize = 16f
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(0, ui.dp(10), 0, ui.dp(10))
         }
-        shutter = Button(this).apply {
-            text = "拍照并复制到电脑"
-            isEnabled = false
-        }
-        val back = Button(this).apply {
-            text = "取消"
-            setOnClickListener { cancel() }
-        }
-        val gap = (16 * resources.displayMetrics.density).toInt()
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            setOnApplyWindowInsetsListener { _, insets ->
-                @Suppress("DEPRECATION")
-                setPadding(gap + insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                    gap + insets.systemWindowInsetRight, gap + insets.systemWindowInsetBottom)
-                insets
-            }
-            addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(hint)
-            addView(LinearLayout(context).apply {
-                addView(back)
-                addView(shutter, LinearLayout.LayoutParams(0, -2, 1f))
-            })
+        shutter = ui.action("拍照并复制到电脑", ActionStyle.PRIMARY).apply { isEnabled = false }
+        val back = ui.action("取消", ActionStyle.SECONDARY).apply { setOnClickListener { cancel() } }
+        ui.root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
+        ui.root.addView(hint)
+        ui.root.addView(LinearLayout(this).apply {
+            addView(back, LinearLayout.LayoutParams(-2, -1))
+            addView(shutter, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(12) })
         })
+        setContentView(ui.root)
         onBackPressedDispatcher.addCallback(this) { cancel() }
         timeout(8000)
         try {
@@ -103,11 +85,13 @@ class PhotoActivity : ComponentActivity() {
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             openCamera()
         } else {
+            hint.text = "请允许使用相机，以便拍照并发送到电脑"
             permission.launch(Manifest.permission.CAMERA)
         }
     }
 
     private fun openCamera() {
+        hint.text = "正在打开相机…"
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             if (ending) return@addListener
@@ -131,7 +115,9 @@ class PhotoActivity : ComponentActivity() {
     }
 
     private fun takePhoto(capture: ImageCapture) {
+        if (ending || !shutter.isEnabled) return
         shutter.isEnabled = false
+        shutter.text = "处理中…"
         hint.text = "正在拍照…"
         capture.targetRotation = preview.display.rotation
         val jpeg = ByteArrayOutputStream()
