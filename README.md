@@ -22,7 +22,7 @@ dotnet test windows\DroidBridge.Core.Tests\DroidBridge.Core.Tests.csproj -c Debu
 windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 ```
 
-桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。
+桌面端按 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `PATH` → `%LOCALAPPDATA%\Android\Sdk` 定位 `adb.exe`；`DroidBridge.exe --version` 输出版本号。选中已授权设备后点击「发起握手」，桌面端按[控制协议 v1](protocol/control-v1.md) 执行 `am start`、`adb forward tcp:0` 并完成 hello/welcome 与 ping/pong；「取消连接」「断开连接」会移除本次创建的转发。
 
 ## Android 端构建与运行
 

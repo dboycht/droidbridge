@@ -58,6 +58,84 @@ public class AdbClient
         return new AdbVersionInfo(number, result.StandardOutput.Trim());
     }
 
+    /// <summary>启动手机端页面（am start -W），失败或返回 Error 时抛 AdbException。</summary>
+    public async Task StartActivityAsync(string serial, string component, CancellationToken cancellationToken = default)
+    {
+        var result = await ExecuteAsync(
+            ["-s", serial, "shell", "am", "start", "-W", "-n", component],
+            TimeSpan.FromSeconds(30),
+            cancellationToken).ConfigureAwait(false);
+        if (result.TimedOut)
+        {
+            throw new AdbException("启动手机端页面超时。");
+        }
+
+        var output = result.StandardOutput;
+        if (result.ExitCode != 0 ||
+            output.Contains("Error", StringComparison.Ordinal) ||
+            !output.Contains("Status: ok", StringComparison.Ordinal))
+        {
+            throw new AdbException(FormatFailure("启动手机端页面失败", result));
+        }
+    }
+
+    /// <summary>创建 tcp:0 到手机端本地套接字的转发，返回 adb 分配的本地端口。</summary>
+    public async Task<int> CreateForwardAsync(string serial, string forwardSpec, CancellationToken cancellationToken = default)
+    {
+        var result = await ExecuteAsync(
+            ["-s", serial, "forward", "tcp:0", forwardSpec],
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (result.TimedOut)
+        {
+            throw new AdbException("创建端口转发超时。");
+        }
+
+        if (result.ExitCode != 0)
+        {
+            throw new AdbException(FormatFailure("创建端口转发失败", result));
+        }
+
+        var lines = result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var text = lines.Length > 0 ? lines[^1] : string.Empty;
+        if (!int.TryParse(text, out var port) || port <= 0 || port > 65535)
+        {
+            throw new AdbException($"创建端口转发失败：无法解析端口（{text}）");
+        }
+
+        return port;
+    }
+
+    /// <summary>移除指定本地端口的转发。</summary>
+    public async Task RemoveForwardAsync(string serial, int port, CancellationToken cancellationToken = default)
+    {
+        var result = await ExecuteAsync(
+            ["-s", serial, "forward", "--remove", $"tcp:{port}"],
+            TimeSpan.FromSeconds(5),
+            cancellationToken).ConfigureAwait(false);
+        if (result.TimedOut)
+        {
+            throw new AdbException("移除端口转发超时。");
+        }
+
+        if (result.ExitCode != 0)
+        {
+            throw new AdbException(FormatFailure("移除端口转发失败", result));
+        }
+    }
+
+    /// <summary>清理转发：失败不抛出（例如设备已离线）。</summary>
+    public async Task RemoveForwardQuietlyAsync(string serial, int port, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await RemoveForwardAsync(serial, port, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 转发可能已随设备断开被移除，清理失败不阻塞流程。
+        }
+    }
+
     public static string ParseVersionNumber(string? output)
     {
         if (string.IsNullOrWhiteSpace(output))

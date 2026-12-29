@@ -6,6 +6,7 @@ namespace DroidBridge.App;
 
 public sealed class DeviceItem
 {
+    public required string Serial { get; init; }
     public required string Title { get; init; }
     public required string DetailLine { get; init; }
     public required string StateText { get; init; }
@@ -98,6 +99,7 @@ public sealed class DeviceItem
 
         return new DeviceItem
         {
+            Serial = device.Serial,
             Title = title,
             DetailLine = string.Join(" · ", parts),
             StateText = stateText,
