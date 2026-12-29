@@ -66,4 +66,8 @@ Windows 应用要在摄像头列表中选择 DroidBridge，还需桌面端完成
 
 ## 发布分工
 
+在 macOS 上使用 JDK 21、Android SDK 36 和 Build Tools 36.0.0。维护者在仓库根目录运行 `bash android/package-apk.sh /绝对路径/签名库.jks 密钥别名`，按提示输入密码。签名库保存在仓库外，升级时沿用原签名，核对输出的证书 SHA-256 指纹。调试版与正式版签名不同时无法直接覆盖，安装前请先备份应用数据。
+
+脚本运行单测、构建 Release、签名并检查包名、版本和调试标志。APK 和同名的 `.sha256` 文件写入 `dist/android-<版本>/`。同版本目录已存在时停止，重新打包前先移走旧目录。在 Windows 上可用 `Get-FileHash -Algorithm SHA256 <APK路径>` 与校验文件比对。
+
 两端共用根目录的 `version.txt`。仅在维护者明确要求时，由 Mac 端升号、创建不带 v 前缀的标签并管理 GitHub Release。Mac 提供 APK，Windows 提供桌面端和虚拟摄像头安装包。两端从同一提交构建，附件齐备并经维护者确认后由 Mac 发布。
