@@ -26,6 +26,8 @@ windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 
 ### Windows x64 安装与虚拟摄像头复测
 
+桌面端「虚拟摄像头」卡片中的「安装与诊断」提供脱敏报告和管理员命令。首次安装、修复、切回上一包及卸载均需确认复制，之后从对应目录手动执行。诊断分别显示本地预览、Media Foundation 设备枚举和第三方应用实际取帧。枚举检查仅读取设备元数据。请在目标应用中确认连续非黑画面。
+
 需要 Windows 11 x64 和系统级安装的 .NET 9 Desktop Runtime x64。投屏另需 scrcpy，手机摄像头解码另需 ffmpeg。首次安装时，把可信 ZIP 完整解压到 Program Files 下新的独立目录，例如 `$env:ProgramFiles\DroidBridge-1.0.2`。保留继承的访问权限。关闭使用摄像头的应用和 DroidBridge，再从解压目录中的 64 位管理员 PowerShell 执行所需操作。
 
 | 操作 | 管理员命令 |

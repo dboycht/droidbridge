@@ -6,6 +6,19 @@ namespace DroidBridge.Media.Tests;
 
 public sealed class VirtualCameraSetupTests
 {
+    [Fact]
+    public void Shared_diagnostic_keeps_native_hresult_without_exception_messages()
+    {
+        var error = new InvalidOperationException(@"C:\Users\PrivateUser\outer",
+            new System.Runtime.InteropServices.COMException("USB_SERIAL_1234", unchecked((int)0x80070005)));
+
+        var shareable = VirtualCameraDiagnostics.FormatFailure(error, shareable: true);
+        Assert.Contains("0x80070005", shareable);
+        Assert.DoesNotContain("PrivateUser", shareable);
+        Assert.DoesNotContain("USB_SERIAL_1234", shareable);
+        Assert.Contains("PrivateUser", VirtualCameraDiagnostics.FormatFailure(error, shareable: false));
+    }
+
     private static readonly string Original = Path.Combine(Path.GetTempPath(), "old", VirtualCameraRegistration.HostFileName);
     private static readonly string Replacement = Path.Combine(Path.GetTempPath(), "new", VirtualCameraRegistration.HostFileName);
 

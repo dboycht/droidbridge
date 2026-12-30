@@ -128,13 +128,57 @@ public sealed class VirtualCameraFrameWriter : IDisposable
     }
 }
 
+public sealed class VirtualCameraActivationException : InvalidOperationException
+{
+    internal VirtualCameraActivationException(string stage, string hint, Exception cause)
+        : base($"{stage} 失败（0x{cause.HResult:X8}）。{hint} {cause.Message}", cause)
+    {
+        Stage = stage;
+    }
+
+    public string Stage { get; }
+}
+
 /// <summary>通过 MFCreateVirtualCamera 注册/启动本会话的 Media Foundation 虚拟摄像头。</summary>
 public sealed class VirtualCameraHost : IDisposable
 {
     private const string SourceAssembly = "DroidBridge.VcamSource";
     private IMFVirtualCamera? _camera;
+    private volatile string? _deviceLink;
 
     public bool IsRunning => _camera is not null;
+
+    public bool? CheckSystemEnumeration()
+    {
+        var link = _deviceLink;
+        if (string.IsNullOrEmpty(link))
+        {
+            return null;
+        }
+
+        MFFunctions.MFStartup();
+        try
+        {
+            using var attributes = MFFunctions.MFCreateAttributes(1);
+            attributes.Object.SetGUID(MFConstants.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                MFConstants.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID).ThrowOnError();
+            var found = false;
+            foreach (var device in attributes.EnumDeviceSources())
+            {
+                using (device)
+                {
+                    var candidate = device.Object.GetString(MFConstants.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, string.Empty);
+                    found |= string.Equals(link, candidate, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            return string.Equals(link, _deviceLink, StringComparison.OrdinalIgnoreCase) ? found : null;
+        }
+        finally
+        {
+            MFFunctions.MFShutdown();
+        }
+    }
 
     public static void CheckSourceRegistration()
     {
@@ -191,7 +235,7 @@ public sealed class VirtualCameraHost : IDisposable
         catch (Exception ex)
         {
             var hint = ex.HResult == unchecked((int)0x80070005) ? "请检查 Windows 相机隐私设置。" : string.Empty;
-            throw new InvalidOperationException($"MFCreateVirtualCamera 失败（0x{ex.HResult:X8}）。{hint} {ex.Message}", ex);
+            throw new VirtualCameraActivationException("MFCreateVirtualCamera", hint, ex);
         }
 
         try
@@ -201,10 +245,18 @@ public sealed class VirtualCameraHost : IDisposable
         catch (Exception ex)
         {
             try { camera.Shutdown(); } catch (Exception) { }
-            throw new InvalidOperationException($"IMFVirtualCamera.Start 失败（0x{ex.HResult:X8}）。{ex.Message}", ex);
+            throw new VirtualCameraActivationException("IMFVirtualCamera.Start", string.Empty, ex);
         }
 
         _camera = camera;
+        try
+        {
+            _deviceLink = camera.GetString(MFConstants.MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, string.Empty);
+        }
+        catch (Exception)
+        {
+            // The session can still stream if its enumeration identity is unavailable.
+        }
     }
 
     public void Stop()
@@ -216,6 +268,7 @@ public sealed class VirtualCameraHost : IDisposable
         }
 
         _camera = null;
+        _deviceLink = null;
         try { camera.Stop(); } catch (Exception) { }
         try { camera.Shutdown(); } catch (Exception) { }
     }

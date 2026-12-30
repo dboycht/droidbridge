@@ -1,0 +1,29 @@
+<Window x:Class="DroidBridge.App.VirtualCameraToolsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="虚拟摄像头安装与诊断" Width="620" Height="560" MinWidth="430" MinHeight="420"
+        Style="{StaticResource DesktopWindow}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="18" LastChildFill="True">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="虚拟摄像头安装与诊断" Style="{StaticResource Heading}" Margin="0,0,0,8"/>
+            <TextBlock Style="{StaticResource Detail}" Text="首次安装或升级前，把完整 ZIP 解压到 Program Files 下的独立目录。关闭摄像头使用方和 DroidBridge，再从相应目录的 64 位管理员 PowerShell 执行复制的命令。"/>
+            <WrapPanel Margin="0,10,0,12">
+                <Button Content="首次安装" Tag="Install" Click="Setup_Click" Margin="0,0,6,6"/>
+                <Button Content="修复或升级" Tag="Repair" Click="Setup_Click" Margin="0,0,6,6"/>
+                <Button Content="切回上一包" Tag="Restore" Click="Setup_Click" Margin="0,0,6,6"/>
+                <Button Content="卸载注册" Tag="Uninstall" Click="Setup_Click" Margin="0,0,0,6"/>
+            </WrapPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock x:Name="Feedback" Style="{StaticResource Detail}" Margin="0,8,0,8"
+                       AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel>
+                <Button x:Name="RefreshButton" Content="重新检查" Click="Refresh_Click" Margin="0,0,6,0"/>
+                <Button x:Name="CopyButton" Content="复制脱敏诊断" Click="Copy_Click" IsEnabled="False" Margin="0,0,6,0"/>
+                <Button Content="关闭" Click="Close_Click" IsCancel="True"/>
+            </WrapPanel>
+        </StackPanel>
+        <TextBox x:Name="Report" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="脱敏诊断结果"/>
+    </DockPanel>
+</Window>

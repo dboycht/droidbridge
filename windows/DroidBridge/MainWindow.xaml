@@ -223,6 +223,8 @@
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
                                     </WrapPanel>
+                                    <Button Content="安装与诊断…" Margin="0,7,0,0" HorizontalAlignment="Left"
+                                            Click="VirtualCameraTools_Click"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>

@@ -82,11 +82,12 @@ public partial class MainWindow : Window
 
         public string? LastShownVirtualOutputError { get; set; }
 
-        public VirtualCameraFrameWriter? VirtualOutput { get; set; }
+        public volatile VirtualCameraFrameWriter? VirtualOutput;
 
         public int RotationTurns;
 
         public volatile string? VirtualOutputError;
+        public volatile string? ShareableVirtualFailure;
 
         public string? Fault;
     }
@@ -914,6 +915,8 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
+                var stage = ex is VirtualCameraActivationException activation ? activation.Stage : virtualOutputStage;
+                session.ShareableVirtualFailure = $"{stage} 失败（HRESULT 0x{ex.GetBaseException().HResult:X8}）";
                 session.VirtualOutputError = $"{virtualOutputStage}失败：{ex.Message}";
                 try { _vcHost?.Stop(); } catch (Exception) { }
             }
@@ -1178,10 +1181,12 @@ public partial class MainWindow : Window
                 try
                 {
                     output.Publish(_canvasBuffer);
+                    preview.ShareableVirtualFailure = null;
                     preview.VirtualOutputError = null;
                 }
                 catch (Exception ex)
                 {
+                    preview.ShareableVirtualFailure ??= $"写入共享帧失败（HRESULT 0x{ex.GetBaseException().HResult:X8}）";
                     preview.VirtualOutputError ??= $"写入共享帧失败：{ex.Message}";
                 }
             }
@@ -1197,6 +1202,22 @@ public partial class MainWindow : Window
                 preview.Operation.RequestCancel(CameraCancelReason.User);
             }
         }
+    }
+
+    private void VirtualCameraTools_Click(object sender, RoutedEventArgs e)
+    {
+        var tools = new VirtualCameraToolsWindow(() =>
+        {
+            var session = _previewSession;
+            if (session is null || !IsHandleUiRelevant(session.Operation) || session.Operation.CancelRequested)
+            {
+                return new(null, false, null, null);
+            }
+
+            return new(session, session.FirstFrameShown, session.VirtualOutput is not null ? _vcHost : null,
+                session.ShareableVirtualFailure);
+        }) { Owner = this };
+        tools.ShowDialog();
     }
 
     private void UpdateCameraButton() => RefreshFeatureUi();
