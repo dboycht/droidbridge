@@ -24,6 +24,7 @@ namespace DroidBridge.VcamSource
         private IComObject<IMFVideoSampleAllocatorEx>? _allocator;
         private _MF_STREAM_STATE _state;
         private int _sampleFailureReported;
+        private long _sampleCount;
 
         public MediaStream(MediaSource source, uint index)
         {
@@ -226,6 +227,12 @@ namespace DroidBridge.VcamSource
                         }
 
                         queue.Object.QueueEventParamUnk((uint)__MIDL___MIDL_itf_mfobjects_0000_0013_0001.MEMediaSample, Guid.Empty, HRESULTS.S_OK, sample).ThrowOnError();
+                    }
+
+                    // 与上游 VCamNetSample 一致：定期回收已排队样本的 RCW，否则分配器会过早占满。
+                    if (++_sampleCount % (NUM_ALLOCATOR_SAMPLES / 2) == 0)
+                    {
+                        GC.Collect();
                     }
 
                     return HRESULTS.S_OK;

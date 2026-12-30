@@ -303,8 +303,19 @@ public sealed class VirtualCameraHost : IDisposable
 
         _camera = null;
         _deviceLink = null;
-        try { camera.Stop().ThrowOnError(); }
-        finally { camera.Shutdown().ThrowOnError(); }
+        try
+        {
+            var stopHr = camera.Stop();
+            // 消费端先关闭时，会话虚拟摄像头已随 Media Foundation 关闭，Stop 返回 MF_E_SHUTDOWN。
+            if (stopHr.Value != unchecked((int)0xC00D3E85))
+            {
+                stopHr.ThrowOnError();
+            }
+        }
+        finally
+        {
+            camera.Shutdown().ThrowOnError();
+        }
     }
 
     public void Dispose() => Stop();
