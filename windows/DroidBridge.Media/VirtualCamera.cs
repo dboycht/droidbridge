@@ -27,33 +27,53 @@ public sealed class VirtualCameraFrameWriter : IDisposable
     private long _sequence;
     private int _disposed;
 
-    private VirtualCameraFrameWriter()
+    private VirtualCameraFrameWriter(bool smokeTest)
     {
         var directory = Path.GetDirectoryName(FrameFilePath)!;
         Directory.CreateDirectory(directory);
-        _stream = new FileStream(FrameFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
-        var total = HeaderBytes + Nv12Canvas.FrameBytes;
-        if (_stream.Length < total)
+        if (smokeTest && ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
+            new FileInfo(FrameFilePath).LinkTarget is not null))
         {
-            _stream.SetLength(total);
+            throw new InvalidOperationException("共享帧路径指向重解析点。");
         }
 
-        _map = MemoryMappedFile.CreateFromFile(_stream, null, 0, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, leaveOpen: true);
-        _view = _map.CreateViewAccessor(0, total, MemoryMappedFileAccess.ReadWrite);
-        _view.Write(0, (byte)'D');
-        _view.Write(1, (byte)'C');
-        _view.Write(2, (byte)'V');
-        _view.Write(3, (byte)'1');
-        _view.Write(4, Nv12Canvas.Width);
-        _view.Write(8, Nv12Canvas.Height);
-        _view.Write(12, Nv12Canvas.Width);
-        _view.Write(16, 0);
-        Array.Fill(_black, (byte)16, 0, Nv12Canvas.Width * Nv12Canvas.Height);
-        Array.Fill(_black, (byte)128, Nv12Canvas.Width * Nv12Canvas.Height, Nv12Canvas.Height * Nv12Canvas.Width / 2);
-        EnsureReaderAccess(directory);
+        _stream = new FileStream(FrameFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+            smokeTest ? FileShare.Read : FileShare.ReadWrite);
+        try
+        {
+            var total = HeaderBytes + Nv12Canvas.FrameBytes;
+            if (_stream.Length < total)
+            {
+                _stream.SetLength(total);
+            }
+
+            _map = MemoryMappedFile.CreateFromFile(_stream, null, 0, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, leaveOpen: true);
+            _view = _map.CreateViewAccessor(0, total, MemoryMappedFileAccess.ReadWrite);
+            _view.Write(16, 0L);
+            _view.Write(0, (byte)'D');
+            _view.Write(1, (byte)'C');
+            _view.Write(2, (byte)'V');
+            _view.Write(3, (byte)'1');
+            _view.Write(4, Nv12Canvas.Width);
+            _view.Write(8, Nv12Canvas.Height);
+            _view.Write(12, Nv12Canvas.Width);
+            Array.Fill(_black, (byte)16, 0, Nv12Canvas.Width * Nv12Canvas.Height);
+            Array.Fill(_black, (byte)128, Nv12Canvas.Width * Nv12Canvas.Height, Nv12Canvas.Height * Nv12Canvas.Width / 2);
+            if (!smokeTest)
+            {
+                EnsureReaderAccess(directory);
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
-    public static VirtualCameraFrameWriter Create() => new();
+    public static VirtualCameraFrameWriter Create() => new(smokeTest: false);
+
+    internal static VirtualCameraFrameWriter CreateForSmokeTest() => new(smokeTest: true);
 
     public void Publish(byte[] canvas)
     {
@@ -147,6 +167,7 @@ public sealed class VirtualCameraHost : IDisposable
     private volatile string? _deviceLink;
 
     public bool IsRunning => _camera is not null;
+    internal string? DeviceLink => _deviceLink;
 
     public bool? CheckSystemEnumeration()
     {
@@ -156,6 +177,12 @@ public sealed class VirtualCameraHost : IDisposable
             return null;
         }
 
+        var found = CheckSystemEnumeration(link);
+        return string.Equals(link, _deviceLink, StringComparison.OrdinalIgnoreCase) ? found : null;
+    }
+
+    internal static bool CheckSystemEnumeration(string link)
+    {
         MFFunctions.MFStartup();
         try
         {
@@ -172,7 +199,7 @@ public sealed class VirtualCameraHost : IDisposable
                 }
             }
 
-            return string.Equals(link, _deviceLink, StringComparison.OrdinalIgnoreCase) ? found : null;
+            return found;
         }
         finally
         {
@@ -211,7 +238,9 @@ public sealed class VirtualCameraHost : IDisposable
         }
     }
 
-    public void Start()
+    public void Start() => Start(VirtualCameraIds.FriendlyName);
+
+    internal void Start(string friendlyName)
     {
         if (_camera is not null)
         {
@@ -226,7 +255,7 @@ public sealed class VirtualCameraHost : IDisposable
                 0,
                 0,
                 0,
-                VirtualCameraIds.FriendlyName,
+                friendlyName,
                 "{" + VirtualCameraIds.SourceClsid + "}",
                 null,
                 0,
@@ -261,6 +290,11 @@ public sealed class VirtualCameraHost : IDisposable
 
     public void Stop()
     {
+        try { StopAndCheck(); } catch (Exception) { }
+    }
+
+    internal void StopAndCheck()
+    {
         var camera = _camera;
         if (camera is null)
         {
@@ -269,8 +303,8 @@ public sealed class VirtualCameraHost : IDisposable
 
         _camera = null;
         _deviceLink = null;
-        try { camera.Stop(); } catch (Exception) { }
-        try { camera.Shutdown(); } catch (Exception) { }
+        try { camera.Stop().ThrowOnError(); }
+        finally { camera.Shutdown().ThrowOnError(); }
     }
 
     public void Dispose() => Stop();

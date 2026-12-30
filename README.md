@@ -43,6 +43,17 @@ windows\DroidBridge\bin\Debug\net9.0-windows\DroidBridge.exe
 3. 保持会话开启，在 Windows 摄像头列表中选择 `DroidBridge (Windows 虚拟摄像头)`。分别用 WinRT 采集工具和要使用的应用确认有连续画面。若能枚举但画面全黑，运行诊断以确认共享帧序号在推进，再从 ETW Provider `964d4572-adb9-4f3a-8170-fcbecec27467` 查看媒体源的 `AccessDenied`、`InvalidHeader`、`NegotiatedType` 或 `SampleFailed` 事件。普通账户的 ACL 检查仅提供线索，以 Frame Server 实际读取结果为准。
 4. 在 DroidBridge 停止摄像头，再刷新第三方应用的摄像头列表，确认虚拟设备消失。重开并切换前后镜头，确认设备重新可选并恢复画面。
 
+#### 无手机的 Windows 自检
+
+先完成媒体源安装，退出 DroidBridge。在完整解压目录的普通 PowerShell 运行下列命令。自检只采集这次创建的、名称以 `DroidBridge Self-test` 开头的会话型虚拟设备，帧由程序生成。共享帧被占用时，自检停止。自检沿用现有共享帧权限，管理员安装与实际手机链路应分别验收。
+
+```powershell
+.\Test-VirtualCamera.ps1
+.\Test-VirtualCamera.ps1 | Tee-Object -FilePath .\DroidBridge-self-test.txt
+```
+
+任选一条。报告包含合成帧、IPC 序号、枚举、协商格式、实测样本率、匹配彩条和清理结果。通过要求 NV12 1280×720@30、至少两种彩条相位、三个匹配样本，以及至少 10 个样本/秒。退出码 0 表示通过，1 表示某阶段失败，2 表示超过 25 秒并进入强制结束路径。超时后刷新摄像头列表，确认临时设备消失。分享报告时无需附带图像、设备 ID 或本机路径。
+
 ## Android 端构建与运行
 
 使用 JDK 21 和 Android SDK 36，设置 `JAVA_HOME`、`ANDROID_HOME`。在仓库根目录用 PowerShell 执行以下命令，将 SERIAL 换成已授权的 USB 设备序列号。macOS 将启动器换为 `./android/gradlew`。

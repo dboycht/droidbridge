@@ -67,7 +67,7 @@ public static class VirtualCameraSetup
         }
     }
 
-    private static void CheckDesktopClosed()
+    internal static void CheckDesktopClosed()
     {
         var running = Process.GetProcessesByName("DroidBridge");
         try

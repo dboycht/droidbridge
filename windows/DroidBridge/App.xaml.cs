@@ -9,6 +9,12 @@ public partial class App : Application
     [DllImport("kernel32.dll")]
     private static extern bool AttachConsole(int processId);
 
+    [DllImport("kernel32.dll")]
+    private static extern nint GetStdHandle(int standardHandle);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetFileType(nint handle);
+
     protected override void OnStartup(StartupEventArgs e)
     {
         if (e.Args.Any(arg => arg is "--version" or "-v"))
@@ -40,6 +46,20 @@ public partial class App : Application
         {
             AttachConsole(-1);
             Shutdown(VirtualCameraDiagnostics.RunAsync(Console.Out).GetAwaiter().GetResult());
+            return;
+        }
+
+        if (e.Args is ["--test-virtual-camera"])
+        {
+            if (GetFileType(GetStdHandle(-11)) is 1 or 3)
+            {
+                Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            }
+            else
+            {
+                AttachConsole(-1);
+            }
+            Shutdown(Task.Run(() => VirtualCameraSmokeTest.Run(Console.Out)).GetAwaiter().GetResult());
             return;
         }
 

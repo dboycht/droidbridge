@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageDocs Include="$(Root)README.md;$(Root)LICENSE;$(Root)THIRD-PARTY-NOTICES.md;$(Root)version.txt" />
+    <PackageDocs Include="$(Root)README.md;$(Root)LICENSE;$(Root)THIRD-PARTY-NOTICES.md;$(Root)version.txt;$(MSBuildThisFileDirectory)Test-VirtualCamera.ps1" />
     <Required Include="DroidBridge.exe;DroidBridge.dll;DroidBridge.Core.dll;DroidBridge.Media.dll;DroidBridge.deps.json;DroidBridge.runtimeconfig.json;DirectNCore.dll" />
     <SourcePayload Include="DroidBridge.VcamSource.comhost.dll;DroidBridge.VcamSource.dll;DroidBridge.VcamSource.deps.json;DroidBridge.VcamSource.runtimeconfig.json;DirectNCore.dll" />
     <Required Include="@(SourcePayload->'VcamSource/%(Identity)')" />
