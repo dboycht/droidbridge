@@ -177,7 +177,7 @@ public static class FeatureGate
     }
 
     public static string MirrorOptionSummary(MirrorProfile profile) =>
-        $"上限 {profile.MaxSize} · {profile.MaxFps} fps · 码率目标 {profile.VideoBitRate}（下次开启投屏生效）";
+        $"{profile.ResolutionLabel} · {profile.MaxFps} fps · 码率目标 {profile.VideoBitRate}（下次开启投屏生效）";
 
     public static string WebcamOptionSummary(WebcamProfile profile) =>
         $"采集目标 {profile.Width}×{profile.Height}@{profile.Fps} · {profile.Mbps}M（重启摄像头生效）";

@@ -176,6 +176,10 @@
                                                 </DataTemplate>
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
+                                        <CheckBox x:Name="MirrorSmoothPlayback" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                  Content="平滑播放" ToolTip="增加 40 ms 缓冲以吸收帧到达抖动，下次投屏生效"/>
+                                        <Button Content="调试窗口" Click="MirrorDiagnostics_Click" Padding="8,3"
+                                                ToolTip="查看投屏码率、帧率、像素映射和电脑反控操作"/>
                                     </WrapPanel>
                                 </StackPanel>
                             </DockPanel>

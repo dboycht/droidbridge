@@ -68,13 +68,17 @@ adb -s SERIAL shell am start -W -n io.github.dboycht.droidbridge/.MainActivity
 
 ## USB 投屏与反控
 
-两端保持握手后，可用 [scrcpy 官方发行包](https://github.com/Genymobile/scrcpy/releases)在独立窗口投屏。将 SERIAL 替换为握手使用的同一台 USB 设备序列号。
+两端保持握手后，可用 [scrcpy 5.2 官方发行包](https://github.com/Genymobile/scrcpy/releases/tag/v5.2)在独立窗口投屏。将 SERIAL 替换为握手使用的同一台 USB 设备序列号。
 
 ```powershell
 scrcpy.exe --serial SERIAL --no-audio --video-codec=h264 --max-size=1920 --max-fps=60 --video-bit-rate=12M
 ```
 
 左键点击或按住拖动。手动启动时请单独关闭投屏窗口，断开 DroidBridge 控制通道不会终止手动启动的进程。桌面端集成遵循[投屏会话约定](protocol/mirror-v1.md)。
+
+- 要按显示器物理像素查看手机画面，在屏幕投屏一栏选「原生 1:1」再开启。视频以 Android 原生分辨率为目标，Windows 按视频帧的像素直接显示。窗口容不下的部分会被裁切。若手机编码器无法以原生尺寸启动，或需要在较小窗口看全屏，可改选「均衡」。
+- 如果播放时有间歇性抖动，可以勾选「平滑播放」再重开投屏。它增加 40 ms 的播放缓冲。持续负载较高时可用「省带宽」降低分辨率、帧率和编码码率。
+- 点击「调试窗口」查看每秒实际视频吞吐、控制发送速率、渲染帧率、跳帧、Android 与视频流尺寸、Windows 视口和像素映射。最近操作显示时间和类型，例如鼠标拖动、滚轮和键盘按下。静止画面可能降至 0 fps 和接近 0 Mbps。
 
 ## USB 拍照回传
 

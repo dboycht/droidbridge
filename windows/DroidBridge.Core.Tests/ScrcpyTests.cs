@@ -16,11 +16,29 @@ public class ScrcpyTests
                 "--serial", "SERIAL123",
                 "--no-audio",
                 "--video-codec=h264",
-                "--max-size=1920",
                 "--max-fps=60",
                 "--video-bit-rate=12M",
+                "--print-fps",
+                "--verbosity=info",
+                "--window-title=DroidBridge 投屏",
+                "--video-buffer=0",
+                "--max-size=1920",
             ],
             args);
+    }
+
+    [Fact]
+    public void Native_mode_uses_unscaled_rendering_and_optional_jitter_buffer()
+    {
+        var args = ScrcpyLauncher.BuildArguments("SERIAL123", MirrorProfile.Native, smoothPlayback: true);
+        Assert.Contains("--video-buffer=40", args);
+        Assert.Contains("--render-fit=unscaled", args);
+        Assert.Contains("--min-size-alignment=1", args);
+        Assert.Contains("--ignore-video-encoder-constraints", args);
+        Assert.Contains("--no-downsize-on-error", args);
+        Assert.DoesNotContain(args, option => option.StartsWith("--max-size=", StringComparison.Ordinal));
+        Assert.Contains("--max-fps=60", args);
+        Assert.Contains("--video-bit-rate=24M", args);
     }
 
     [Fact]

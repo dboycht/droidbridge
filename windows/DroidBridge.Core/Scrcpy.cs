@@ -7,21 +7,37 @@ namespace DroidBridge.Core;
 /// <summary>按 protocol/mirror-v1.md 启动 scrcpy 投屏子进程。</summary>
 public static class ScrcpyLauncher
 {
-    public static IReadOnlyList<string> BuildArguments(string serial, MirrorProfile? profile = null)
+    public static IReadOnlyList<string> BuildArguments(
+        string serial, MirrorProfile? profile = null, bool smoothPlayback = false)
     {
         var selected = profile ?? MirrorProfile.Default;
-        return
+        List<string> arguments =
         [
             "--serial", serial,
             "--no-audio",
             "--video-codec=h264",
-            $"--max-size={selected.MaxSize}",
             $"--max-fps={selected.MaxFps}",
             $"--video-bit-rate={selected.VideoBitRate}",
+            "--print-fps",
+            "--verbosity=info",
+            "--window-title=DroidBridge 投屏",
+            $"--video-buffer={(smoothPlayback ? 40 : 0)}",
         ];
+        if (selected.Unscaled)
+        {
+            arguments.AddRange(
+                ["--min-size-alignment=1", "--ignore-video-encoder-constraints", "--no-downsize-on-error", "--render-fit=unscaled"]);
+        }
+        else
+        {
+            arguments.Add($"--max-size={selected.MaxSize}");
+        }
+
+        return arguments;
     }
 
-    public static ScrcpyProcess Start(string scrcpyPath, string adbPath, string serial, MirrorProfile? profile = null)
+    public static ScrcpyProcess Start(
+        string scrcpyPath, string adbPath, string serial, MirrorProfile? profile = null, bool smoothPlayback = false)
     {
         if (string.IsNullOrWhiteSpace(scrcpyPath))
         {
@@ -49,7 +65,7 @@ public static class ScrcpyLauncher
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in BuildArguments(serial, profile))
+        foreach (var argument in BuildArguments(serial, profile, smoothPlayback))
         {
             startInfo.ArgumentList.Add(argument);
         }
@@ -57,27 +73,34 @@ public static class ScrcpyLauncher
         // scrcpy 通过 ADB 环境变量使用与握手相同的 adb 客户端；服务端来自同一发行包目录。
         startInfo.Environment["ADB"] = adbPath;
 
+        var diagnostics = new ScrcpyDiagnostics();
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        ScrcpyTunnel? tunnel = null;
         try
         {
+            tunnel = ScrcpyTunnel.Create(diagnostics.ObserveControl, diagnostics.ObserveVideo);
+            startInfo.ArgumentList.Add($"--port={tunnel.AdbPort}");
+            startInfo.ArgumentList.Add("--tunnel-host=127.0.0.1");
+            startInfo.ArgumentList.Add($"--tunnel-port={tunnel.ListeningPort}");
             if (!process.Start())
             {
-                process.Dispose();
                 throw new ControlException("无法启动 scrcpy 进程。");
             }
+
+            return new ScrcpyProcess(process, tunnel, diagnostics, profile ?? MirrorProfile.Default, smoothPlayback);
         }
         catch (Win32Exception ex)
         {
+            tunnel?.Dispose();
             process.Dispose();
             throw new ControlException($"无法启动 scrcpy：{ex.Message}", ex);
         }
         catch
         {
+            tunnel?.Dispose();
             process.Dispose();
             throw;
         }
-
-        return new ScrcpyProcess(process);
     }
 }
 
@@ -85,25 +108,55 @@ public static class ScrcpyLauncher
 public sealed class ScrcpyProcess : IDisposable
 {
     private readonly Process _process;
+    private readonly ScrcpyTunnel _tunnel;
+    private readonly ScrcpyDiagnostics _diagnostics;
     private readonly Task<int> _exitTask;
-    private readonly Task<string> _stdoutTask;
+    private readonly Task _stdoutTask;
     private readonly Task<string> _stderrTask;
     private int _disposed;
 
-    internal ScrcpyProcess(Process process)
+    internal ScrcpyProcess(Process process, ScrcpyTunnel tunnel, ScrcpyDiagnostics diagnostics, MirrorProfile profile, bool smoothPlayback)
     {
         _process = process;
+        _tunnel = tunnel;
+        _diagnostics = diagnostics;
+        Profile = profile;
+        SmoothPlayback = smoothPlayback;
         ProcessId = process.Id;
-        _stdoutTask = process.StandardOutput.ReadToEndAsync();
-        _stderrTask = process.StandardError.ReadToEndAsync();
-        _exitTask = Task.Run(async () =>
-        {
-            await process.WaitForExitAsync().ConfigureAwait(false);
-            return process.ExitCode;
-        });
+        _stdoutTask = ReadOutputAsync(process.StandardOutput);
+        _stderrTask = ReadOutputAsync(process.StandardError);
+        _exitTask = WaitForExitAsync();
     }
 
     public int ProcessId { get; }
+
+    public MirrorProfile Profile { get; }
+
+    public bool SmoothPlayback { get; }
+
+    public long InboundVideoBytes => _tunnel.InboundVideoBytes;
+
+    public long OutboundControlBytes => _tunnel.OutboundControlBytes;
+
+    public ScrcpyDiagnosticsSnapshot GetDiagnostics() => _diagnostics.GetSnapshot();
+
+    public void SetAndroidDisplaySize(string output) => _diagnostics.SetAndroidDisplaySize(output);
+
+    public nint WindowHandle
+    {
+        get
+        {
+            try
+            {
+                _process.Refresh();
+                return _process.MainWindowHandle;
+            }
+            catch (InvalidOperationException)
+            {
+                return 0;
+            }
+        }
+    }
 
     public bool HasExited => _exitTask.IsCompleted;
 
@@ -114,14 +167,51 @@ public sealed class ScrcpyProcess : IDisposable
     {
         try
         {
-            var text = await _stderrTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return lines.Length == 0 ? string.Empty : lines[^1];
+            return await _stderrTask.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
         }
         catch (Exception)
         {
             return string.Empty;
         }
+    }
+
+    private async Task<int> WaitForExitAsync()
+    {
+        try
+        {
+            await _process.WaitForExitAsync().ConfigureAwait(false);
+            return _process.ExitCode;
+        }
+        finally
+        {
+            _tunnel.Dispose();
+        }
+    }
+
+    private async Task<string> ReadOutputAsync(StreamReader reader)
+    {
+        var lastLine = string.Empty;
+        try
+        {
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                _diagnostics.ObserveLog(line);
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    lastLine = line.Trim();
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // Pipes can close while scrcpy is being stopped.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Process disposal can race with pipe completion.
+        }
+
+        return lastLine;
     }
 
     /// <summary>
@@ -193,6 +283,7 @@ public sealed class ScrcpyProcess : IDisposable
             return;
         }
 
+        _tunnel.Dispose();
         try
         {
             _process.Dispose();

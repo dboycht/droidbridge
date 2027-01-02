@@ -214,7 +214,7 @@ public partial class MainWindow : Window
         var scrcpyPath = ScrcpyLocator.Locate(baseDirectory: AppContext.BaseDirectory);
         if (scrcpyPath is null)
         {
-            _mirrorError = "未找到 scrcpy.exe。请使用 scrcpy 官方发行包，将 scrcpy.exe 放到本程序目录或设置环境变量 DROIDBRIDGE_SCRCPY。";
+            _mirrorError = "未找到 scrcpy.exe。请使用官方 scrcpy 5.2 发行包，将 scrcpy.exe 放到本程序目录或设置环境变量 DROIDBRIDGE_SCRCPY。";
             RefreshErrorBanner();
             UpdateMirrorButton();
             return;
@@ -229,11 +229,13 @@ public partial class MainWindow : Window
         var sessionToken = _sessionToken;
         try
         {
-            var mirror = ScrcpyLauncher.Start(scrcpyPath, _adbClient.AdbPath, _sessionSerial, profile);
+            var mirror = ScrcpyLauncher.Start(
+                scrcpyPath, _adbClient.AdbPath, _sessionSerial, profile, MirrorSmoothPlayback.IsChecked == true);
             _mirrorStarting = false;
             _mirror = mirror;
             _mirrorSessionToken = sessionToken;
             _mirrorProfileLabel = profile.Label;
+            _ = ReadMirrorDisplaySizeAsync(mirror, _adbClient, _sessionSerial, _sessionCts?.Token ?? default);
             UpdateMirrorButton();
             UpdateConnectedHint();
             _ = MonitorMirrorAsync(mirror);
@@ -1276,6 +1278,7 @@ public partial class MainWindow : Window
             }
 
             MirrorProfileCombo.IsEnabled = mirrorState == MirrorRunState.Off;
+            MirrorSmoothPlayback.IsEnabled = mirrorState == MirrorRunState.Off;
             WebcamProfileCombo.IsEnabled = !webcamActive;
             MirrorProfileCombo.ToolTip = FeatureGate.MirrorOptionSummary(SelectedMirrorProfile);
             WebcamProfileCombo.ToolTip = FeatureGate.WebcamOptionSummary(SelectedWebcamProfile) + " · 虚拟输出固定 1280×720@30";
